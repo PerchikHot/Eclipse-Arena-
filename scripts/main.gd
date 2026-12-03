@@ -570,10 +570,7 @@ func _ready() -> void:
     start_button.position = Vector2(55, 335)
     start_button.size = Vector2(350, 75)
     start_button.add_theme_font_size_override("font_size", 29)
-    start_button.pressed.connect(func() -> void:
-        training_mode = false
-        show_selection()
-    )
+    start_button.pressed.connect(_choose_new_bout.bind(false))
     menu_layer.add_child(start_button)
     # Practice with a stationary, respawning dummy and no round timer.
     # It cannot improve the ranked personal combo record.
@@ -582,23 +579,13 @@ func _ready() -> void:
     training_button.position = Vector2(470, 430)
     training_button.size = Vector2(390, 75)
     training_button.add_theme_font_size_override("font_size", 22)
-    training_button.pressed.connect(func() -> void:
-        training_mode = true
-        show_selection()
-    )
+    training_button.pressed.connect(_choose_new_bout.bind(true))
     menu_layer.add_child(training_button)
     var reset_button := Button.new()
     reset_button.text = "НОВЫЙ БОЙ"
     reset_button.position = Vector2(55, 430)
     reset_button.size = Vector2(350, 75)
-    reset_button.pressed.connect(func() -> void:
-        # A new match starts at 0:0; round restart keeps the existing score.
-        player_wins = 0
-        enemy_wins = 0
-        draws = 0
-        score_label.text = "ИГРОК 0 : 0 ПРОТИВНИК  •  НИЧЬИХ: 0"
-        show_selection()
-    )
+    reset_button.pressed.connect(_choose_new_bout.bind(false))
     menu_layer.add_child(reset_button)
     sound_button = Button.new()
     sound_button.text = ("ЗВУК: ВЫКЛ" if sound_muted else "ЗВУК: ВКЛ") + ("  •  M" if not OS.has_feature("mobile") else "")
@@ -745,6 +732,12 @@ func _style_veyrion_buttons() -> void:
         if button not in selection_buttons:
             button.add_theme_color_override("font_color", Color("#ecf5ff"))
         button.add_theme_color_override("font_hover_color", Color("#ffffff"))
+
+func _choose_new_bout(practice: bool) -> void:
+    # Menu actions select the mode explicitly; leaving practice is not a
+    # request to reuse it. The score is reset when the fighter is confirmed.
+    training_mode = practice
+    show_selection()
 
 func show_selection() -> void:
     personal_record_label.text = "КОМБО: x%d\nПОБЕДЫ В КАРЬЕРЕ: %d%%" % [

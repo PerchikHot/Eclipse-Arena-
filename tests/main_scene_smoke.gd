@@ -82,13 +82,14 @@ func _test_touch_combat(game) -> void:
     if game.block_timer > 0.0:
         failures.append("Restarting must not inherit held guard")
     failures.append_array(_test_training_drills(game))
+    failures.append_array(_test_ranked_transition(game))
     game.stop_active_sounds()
     game.queue_free()
     await create_timer(0.2).timeout
     for failure in failures:
         push_error(failure)
     if failures.is_empty():
-        print("Main scene touch combat and training drills smoke passed")
+        print("Main scene touch, training and ranked match smoke passed")
     quit(0 if failures.is_empty() else 1)
 
 
@@ -155,4 +156,59 @@ func _test_training_drills(game) -> PackedStringArray:
     game._process(0.016)
     if game.round_seconds >= before:
         failures.append("Ranked round timer must still count down")
+    return failures
+
+
+func _find_menu_button(layer: Control, caption: String) -> Button:
+    for child in layer.get_children():
+        if child is Button and child.text.begins_with(caption):
+            return child
+    return null
+
+
+func _test_ranked_transition(game) -> PackedStringArray:
+    var failures := PackedStringArray()
+    game.show_menu()
+    var practice := _find_menu_button(game.menu_layer, "ТРЕНИРОВКА")
+    var regular := _find_menu_button(game.menu_layer, "НОВЫЙ БОЙ")
+    var confirm := _find_menu_button(game.selection_layer, "В БОЙ")
+    if practice == null or regular == null or confirm == null:
+        return PackedStringArray(["Training, new fight or fighter confirmation button is missing"])
+    practice.pressed.emit()
+    confirm.pressed.emit()
+    if not game.training_mode or game.round_timer_label.text != "∞":
+        return PackedStringArray(["Training setup did not start a practice session"])
+    game.pause_button.pressed.emit()
+    regular.pressed.emit()
+    confirm.pressed.emit()
+    if game.in_menu or game.training_mode or game.round_timer_label.text == "∞":
+        return PackedStringArray(["NEW FIGHT after practice must enter a timed ranked bout"])
+    var previous_record: Vector3i = game.career_record
+    game.match_target_wins = 2
+    game.round_seconds = 0.01
+    game._process(0.016)
+    if not game.round_over or game.draws != 1 or not game.result_label.text.contains("ПО ВРЕМЕНИ"):
+        failures.append("Equal HP at timeout must show a draw")
+    game.restart_button.pressed.emit()
+    if game.round_over or game.draws != 1 or game.round_seconds != game.round_duration or game.hp_left != 100 or game.hp_right != 100:
+        failures.append("Next round must preserve score and restore timer and health")
+    game.hp_right = 70
+    game.round_seconds = 0.01
+    game._process(0.016)
+    if not game.round_over or game.player_wins != 1 or game.match_finished:
+        failures.append("More HP at timeout must award one win, not end a first-to-two bout")
+    game.restart_button.pressed.emit()
+    game.hp_right = 1
+    game.x_left = game.x_right - 105.0
+    var hit: Vector2 = game.controls["HIT"].get_global_rect().get_center()
+    touch(7, hit, true)
+    game._process(0.016)
+    touch(7, hit, false)
+    if not game.match_finished or game.player_wins != 2 or not game.result_label.text.contains("НОКАУТ"):
+        failures.append("Second win by touch knockout must finish the match")
+    game.restart_button.pressed.emit()
+    if game.match_finished or game.player_wins != 0 or game.draws != 0 or game.hp_right != 100 or game.round_seconds != game.round_duration:
+        failures.append("Rematch must reset scores, health and the timer")
+    if game.career_record != previous_record + Vector3i(2, 0, 1):
+        failures.append("A ranked bout must count exactly one career result per round")
     return failures
