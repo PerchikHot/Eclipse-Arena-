@@ -262,7 +262,9 @@ func _ready() -> void:
     for label in ["JUMP", "HIT", "BLOCK", "SKILL"]:
         var button := Button.new()
         button.text = {"JUMP": "ПРЫЖОК", "HIT": "УДАР", "BLOCK": "БЛОК", "SKILL": "СПЕЦ"}[label]
-        var positions := {"JUMP": Vector2(1110, 550), "HIT": Vector2(1000, 610), "BLOCK": Vector2(910, 535), "SKILL": Vector2(1160, 625)}
+        # Native touch uses each button's full rectangle. Keep a gap between
+        # them even when canvas_items scales the arena onto a small screen.
+        var positions := {"JUMP": Vector2(1110, 524), "HIT": Vector2(1012, 610), "BLOCK": Vector2(910, 535), "SKILL": Vector2(1160, 625)}
         button.position = positions[label]
         button.size = Vector2(92, 92)
         button.add_theme_font_size_override("font_size", 16)
@@ -286,7 +288,7 @@ func _ready() -> void:
         button.button_up.connect(func(): held[label] = false)
     dash_button = Button.new()
     dash_button.text = "РЫВОК" if OS.has_feature("mobile") else "РЫВОК (SHIFT)"
-    dash_button.position = Vector2(785, 540)
+    dash_button.position = Vector2(750, 540)
     dash_button.size = Vector2(115, 68)
     dash_button.pressed.connect(func() -> void:
         if _combat_input_enabled():
