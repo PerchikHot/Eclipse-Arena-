@@ -145,6 +145,14 @@ var training_target_speed := 1 # 1 = slow, 2 = fast
 var training_target_direction := 1.0
 var training_target_button: Button
 var training_reset_button: Button
+var training_spacing_button: Button
+var training_height_button: Button
+# Free-practice settings only: ranked combat and the defense challenge
+# retain their original starting positions and random attack selection.
+const TRAINING_SPACINGS := [600.0, 105.0, 175.0]
+const TRAINING_HEIGHTS := [0, 1, 0, -1] # random, high, middle, low
+var training_spacing_index := 0
+var training_height_index := 0
 var training_guard_button: Button
 var training_attack_button: Button
 var training_attack_label: Label
@@ -298,6 +306,21 @@ func _ready() -> void:
     training_reset_button.visible = false
     training_reset_button.pressed.connect(reset_training_session)
     add_child(training_reset_button)
+    training_spacing_button = Button.new()
+    training_spacing_button.position = Vector2(780, 191)
+    training_spacing_button.size = Vector2(260, 46)
+    training_spacing_button.add_theme_font_size_override("font_size", 16)
+    training_spacing_button.visible = false
+    training_spacing_button.pressed.connect(cycle_training_spacing)
+    add_child(training_spacing_button)
+    training_height_button = Button.new()
+    training_height_button.position = Vector2(780, 245)
+    training_height_button.size = Vector2(260, 46)
+    training_height_button.add_theme_font_size_override("font_size", 16)
+    training_height_button.visible = false
+    training_height_button.pressed.connect(cycle_training_height)
+    add_child(training_height_button)
+    _sync_training_drill_controls()
     training_guard_button = Button.new()
     training_guard_button.position = Vector2(515, 245)
     training_guard_button.size = Vector2(250, 46)
@@ -498,7 +521,7 @@ func _ready() -> void:
     add_child(pause_overlay)
     # Desktop-only help can be opened during a match or while paused.
     controls_help_label = Label.new()
-    controls_help_label.text = "УПРАВЛЕНИЕ (кнопка — скрыть)\nБой на паузе, пока открыта помощь\nДжойстик: ← → ходьба, ↑ прыжок, ↓ приседание\nУДАР + ↑ голова, УДАР + ↓ ноги, УДАР корпус\nБЛОК стоя — верх, БЛОК сидя — низ\nПРЫЖОК / УДАР / БЛОК / СПЕЦ — справа\nРЫВОК — уклонение (30 щита)  •  ПАУЗА — остановить бой  •  МЕНЮ — выйти\nВ тренировке: ЩИТ — защита мишени, СБРОС — заново\nПосле раунда: ЗАНОВО или СМЕНИТЬ БОЙЦА" if OS.has_feature("mobile") else "УПРАВЛЕНИЕ (F1 — скрыть)\nБой на паузе, пока открыта помощь\nA/D — ходьба  •  W/ПРОБЕЛ — прыжок  •  S — приседание\nW+J — голова  •  J — корпус  •  S+J — ноги\nK — блок (S+K — нижний)  •  L — спец\nSHIFT — рывок  •  P — пауза  •  M — звук  •  F3 — FPS  •  ESC — помощь\nТренировка: T — скорость мишени  •  G — щит  •  R — сброс\nПосле раунда: R — заново  •  Q — боец"
+    controls_help_label.text = "УПРАВЛЕНИЕ (кнопка — скрыть)\nБой на паузе, пока открыта помощь\nДжойстик: ← → ходьба, ↑ прыжок, ↓ приседание\nУДАР + ↑ голова, УДАР + ↓ ноги, УДАР корпус\nБЛОК стоя — верх, БЛОК сидя — низ\nПРЫЖОК / УДАР / БЛОК / СПЕЦ — справа\nРЫВОК — уклонение (30 щита)  •  ПАУЗА — остановить бой  •  МЕНЮ — выйти\nВ тренировке: выбери дистанцию и нажми СБРОС; УДАР МИШЕНИ — высота\nПосле раунда: ЗАНОВО или СМЕНИТЬ БОЙЦА" if OS.has_feature("mobile") else "УПРАВЛЕНИЕ (F1 — скрыть)\nБой на паузе, пока открыта помощь\nA/D — ходьба  •  W/ПРОБЕЛ — прыжок  •  S — приседание\nW+J — голова  •  J — корпус  •  S+J — ноги\nK — блок (S+K — нижний)  •  L — спец\nSHIFT — рывок  •  P — пауза  •  M — звук  •  F3 — FPS  •  ESC — помощь\nТренировка: T — скорость мишени  •  G — щит  •  R — сброс\nПосле раунда: R — заново  •  Q — боец"
     controls_help_label.position = Vector2(355, 185)
     controls_help_label.size = Vector2(580, 240)
     controls_help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -733,6 +756,8 @@ func show_selection() -> void:
     dash_button.visible = false
     training_target_button.visible = false
     training_reset_button.visible = false
+    training_spacing_button.visible = false
+    training_height_button.visible = false
     training_guard_button.visible = false
     training_attack_button.visible = false
     training_pace_button.visible = false
@@ -948,6 +973,8 @@ func show_menu() -> void:
     dash_button.visible = false
     training_target_button.visible = false
     training_reset_button.visible = false
+    training_spacing_button.visible = false
+    training_height_button.visible = false
     training_guard_button.visible = false
     training_attack_button.visible = false
     training_pace_button.visible = false
@@ -966,6 +993,30 @@ func show_menu() -> void:
     restart_button.visible = false
     change_fighter_button.visible = false
     result_panel.visible = false
+
+func _sync_training_drill_controls() -> void:
+    training_spacing_button.text = "СТАРТ ПРИ СБРОСЕ: " + ["ВДАЛИ", "ВБЛИЗИ", "СРЕДНИЙ"][training_spacing_index]
+    var height := "СЛУЧАЙНЫЙ" if training_height_index == 0 else CombatRules.attack_level_label(TRAINING_HEIGHTS[training_height_index])
+    training_height_button.text = "УДАР МИШЕНИ: " + height
+    training_spacing_button.disabled = training_challenge_running
+    training_height_button.disabled = training_challenge_running
+
+func cycle_training_spacing() -> void:
+    if not training_mode or not _combat_input_enabled() or training_challenge_running:
+        return
+    training_spacing_index = (training_spacing_index + 1) % TRAINING_SPACINGS.size()
+    _sync_training_drill_controls()
+    play_sound("menu")
+
+func cycle_training_height() -> void:
+    if not training_mode or not _combat_input_enabled() or training_challenge_running:
+        return
+    training_height_index = (training_height_index + 1) % TRAINING_HEIGHTS.size()
+    # Do not change the height of an already telegraphed hit.
+    training_attack_windup = 0.0
+    training_attack_timer = training_attack_interval()
+    _sync_training_drill_controls()
+    play_sound("menu")
 
 func training_target_caption() -> String:
     if not training_target_moves:
@@ -1040,6 +1091,9 @@ func toggle_training_challenge() -> void:
     # Start with fresh counters; keep normal training records separate.
     reset_training_session()
     training_challenge_running = true
+    x_left = x_right - TRAINING_SPACINGS[0]
+    update_training_range()
+    _sync_training_drill_controls()
     training_challenge_remaining = 60.0
     training_challenge_result = ""
     training_attack_enabled = true
@@ -1053,6 +1107,7 @@ func finish_training_challenge(completed: bool) -> void:
     if not training_challenge_running:
         return
     training_challenge_running = false
+    _sync_training_drill_controls()
     training_attack_enabled = false
     training_attack_windup = 0.0
     training_attack_button.text = "МИШЕНЬ АТАКУЕТ: НЕТ"
@@ -1109,6 +1164,7 @@ func reset_training_session() -> void:
     training_challenge_remaining = 60.0
     training_challenge_result = ""
     training_challenge_button.text = "ЗАЩИТА 60 С • СТАРТ"
+    _sync_training_drill_controls()
     training_elapsed = 0.0
     training_hud_last = 0.0
     score_label.text = "ТРЕНИРОВКА • МИШЕНЕЙ: 0 • УРОН: 0 • DPS: 0 • БЛОК: 0 • ПАРИР: 0/0 • УКЛ: 0"
@@ -1127,6 +1183,9 @@ func start_game() -> void:
     dash_button.visible = true
     training_target_button.visible = training_mode
     training_reset_button.visible = training_mode
+    training_spacing_button.visible = training_mode
+    training_height_button.visible = training_mode
+    _sync_training_drill_controls()
     training_guard_button.visible = training_mode
     training_attack_button.visible = training_mode
     training_pace_button.visible = training_mode
@@ -1282,8 +1341,8 @@ func restart_round() -> void:
     hp_left = 100
     hp_right = 100
     update_health_labels()
-    x_left = 300.0
     x_right = 900.0
+    x_left = x_right - TRAINING_SPACINGS[training_spacing_index] if training_mode else 300.0
     training_target_direction = 1.0
     training_attack_timer = training_attack_interval()
     training_attack_windup = 0.0
@@ -1893,7 +1952,7 @@ func _process(delta: float) -> void:
             training_attack_timer -= delta
             training_attack_label.text = "АТАКА ЧЕРЕЗ: %.1f с" % maxf(0.0, training_attack_timer)
             if training_attack_timer <= 0.0 and absf(x_left - x_right) < 195.0:
-                training_attack_level = randi_range(-1, 1)
+                training_attack_level = randi_range(-1, 1) if training_challenge_running or training_height_index == 0 else TRAINING_HEIGHTS[training_height_index]
                 training_attack_windup = training_attack_telegraph()
     var skill_pressed: bool = _action_held("SKILL") or Input.is_key_pressed(KEY_L) or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_Y))
     var can_skill: bool = skill_pressed and skill_energy >= skill_cost
