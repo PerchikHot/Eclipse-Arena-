@@ -52,7 +52,7 @@ func _test_touch_combat(game) -> void:
     var block: Vector2 = game.controls["BLOCK"].get_global_rect().get_center()
     var hit: Vector2 = game.controls["HIT"].get_global_rect().get_center()
     var dash: Vector2 = game.dash_button.get_global_rect().get_center()
-    var failures := PackedStringArray()
+    var failures := _test_compact_touch_spacing(game)
     touch(0, stick, true)
     touch(1, hit, true)
     game._process(0.016)
@@ -91,6 +91,39 @@ func _test_touch_combat(game) -> void:
     if failures.is_empty():
         print("Main scene touch, training and ranked match smoke passed")
     quit(0 if failures.is_empty() else 1)
+
+
+func _test_compact_touch_spacing(game) -> PackedStringArray:
+    var failures := PackedStringArray()
+    # canvas_items scales the canonical combat layout on a compact phone.
+    var compact := Vector2(736, 414)
+    var scale := compact / Vector2(1280, 720)
+    var bounds := Rect2(Vector2.ZERO, compact)
+    var physical := {}
+    for action in ["JUMP", "HIT", "BLOCK", "SKILL", "DASH"]:
+        var control: Button = game.dash_button if action == "DASH" else game.controls[action]
+        var logical := control.get_global_rect()
+        var shown := Rect2(logical.position * scale, logical.size * scale)
+        physical[action] = shown
+        if not bounds.encloses(shown):
+            failures.append("%s is outside the compact landscape viewport" % action)
+    var actions := physical.keys()
+    for i in range(actions.size()):
+        for j in range(i + 1, actions.size()):
+            var first: Rect2 = physical[actions[i]]
+            var second: Rect2 = physical[actions[j]]
+            if first.grow(1.5).intersects(second.grow(1.5)):
+                failures.append("Compact touch controls %s and %s overlap or have under 3 px clearance" % [actions[i], actions[j]])
+
+    # A touch just inside the visible upper-left edge of SPECIAL was captured
+    # by JUMP, whose old rectangle was checked first in the native router.
+    var skill: Rect2 = physical["SKILL"]
+    var edge := (skill.position + skill.size * Vector2(0.23, 0.10)) / scale
+    touch(12, edge, true)
+    if game.touch_actions.get(12, "") != "SKILL":
+        failures.append("A touch on the SPECIAL edge was routed to %s" % game.touch_actions.get(12, "none"))
+    touch(12, Vector2.ZERO, false)
+    return failures
 
 
 func _test_training_drills(game) -> PackedStringArray:
