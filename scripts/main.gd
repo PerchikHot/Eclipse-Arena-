@@ -18,6 +18,8 @@ var left_rig := {}
 var right_rig := {}
 var controls := {}
 var held := {}
+# Native touches are independent of mouse-driven Button signals.
+var touch_actions := {}
 var round_over := false
 var player_wins := 0
 var enemy_wins := 0
@@ -269,14 +271,17 @@ func _ready() -> void:
         add_child(button)
         controls[label] = button
         held[label] = false
-        button.button_down.connect(func(): held[label] = true)
+        button.button_down.connect(func():
+            if _combat_input_enabled():
+                held[label] = true
+        )
         button.button_up.connect(func(): held[label] = false)
     dash_button = Button.new()
     dash_button.text = "РЫВОК" if OS.has_feature("mobile") else "РЫВОК (SHIFT)"
     dash_button.position = Vector2(785, 540)
     dash_button.size = Vector2(115, 68)
     dash_button.pressed.connect(func() -> void:
-        if not in_menu and not manual_paused and not round_over:
+        if _combat_input_enabled():
             dash_queued = true
     )
     add_child(dash_button)
@@ -907,12 +912,7 @@ func toggle_pause() -> void:
     pause_toggle_button.text = ("ПРОДОЛЖИТЬ" if OS.has_feature("mobile") else "ПРОДОЛЖИТЬ (P)") if manual_paused else ("ПАУЗА" if OS.has_feature("mobile") else "ПАУЗА (P)")
     if manual_paused:
         stop_active_sounds()
-        dash_queued = false
-        joystick_touch = -1
-        joystick_axis = Vector2.ZERO
-        jump_was_pressed = false
-        for key in held.keys():
-            held[key] = false
+        _clear_combat_input()
 
 func toggle_controls_help() -> void:
     if in_menu:
@@ -922,11 +922,7 @@ func toggle_controls_help() -> void:
     # Release held inputs so closing help cannot resume a stuck action.
     if controls_help_label.visible:
         stop_active_sounds()
-        joystick_touch = -1
-        joystick_axis = Vector2.ZERO
-        jump_was_pressed = false
-        for key in held.keys():
-            held[key] = false
+        _clear_combat_input()
 
 
 func show_menu() -> void:
@@ -943,12 +939,7 @@ func show_menu() -> void:
     sync_pause_overlay()
     # Release touch and button states when leaving combat so returning to
     # the arena cannot trigger a stuck attack, block, or movement.
-    joystick_touch = -1
-    joystick_axis = Vector2.ZERO
-    jump_was_pressed = false
-    dash_queued = false
-    for key in held.keys():
-        held[key] = false
+    _clear_combat_input()
     menu_layer.visible = true
     selection_layer.visible = false
     for key in controls.keys():
@@ -1182,11 +1173,8 @@ func _layout_result_overlay() -> void:
     # A fixed Y=643 joystick was unreachable on small Android windows.
     # Drop an active touch on resize so movement cannot stick after rotation.
     var next_center := CombatRules.joystick_center_for_viewport(get_viewport_rect().size)
-    if next_center != joystick_center:
-        joystick_center = next_center
-        joystick_touch = -1
-        joystick_axis = Vector2.ZERO
-        jump_was_pressed = false
+    joystick_center = next_center
+    _clear_combat_input()
     var rects := CombatRules.result_overlay_rects(get_viewport_rect().size)
     var panel_rect: Rect2 = rects["panel"]
     var restart_rect: Rect2 = rects["restart"]
@@ -1290,11 +1278,7 @@ func restart_round() -> void:
     pause_overlay.visible = false
     pause_toggle_button.text = "ПАУЗА" if OS.has_feature("mobile") else "ПАУЗА (P)"
     # A new round must never inherit held attacks or a captured joystick touch.
-    joystick_touch = -1
-    joystick_axis = Vector2.ZERO
-    jump_was_pressed = false
-    for key in held.keys():
-        held[key] = false
+    _clear_combat_input()
     hp_left = 100
     hp_right = 100
     update_health_labels()
@@ -1386,6 +1370,7 @@ func finish_round(outcome: int) -> void:
     if round_over:
         return
     round_over = true
+    _clear_combat_input()
     update_health_labels()
     if outcome > 0:
         play_sound("victory")
@@ -1491,14 +1476,7 @@ func _notification(what: int) -> void:
     if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
         has_game_focus = false
         stop_active_sounds()
-        joystick_touch = -1
-        joystick_axis = Vector2.ZERO
-        jump_was_pressed = false
-        dash_queued = false
-        guard_was_pressed = false
-        parry_window = 0.0
-        for key in held.keys():
-            held[key] = false
+        _clear_combat_input()
     sync_pause_overlay()
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -1612,19 +1590,68 @@ func _input(event: InputEvent) -> void:
         toggle_pause()
         get_viewport().set_input_as_handled()
         return
-    if not CombatRules.combat_touch_enabled(in_menu, round_over,
-            manual_paused, controls_help_label.visible, has_game_focus):
+    # Godot emulates the first finger as a mouse so ordinary menu buttons
+    # work. Combat owns the native touch instead; do not trigger it twice.
+    if event is InputEventMouseButton and event.pressed and event.device == InputEvent.DEVICE_ID_EMULATION:
+        if not _touch_action_at(event.position).is_empty():
+            get_viewport().set_input_as_handled()
+        return
+    if not _combat_input_enabled() or event.device == InputEvent.DEVICE_ID_EMULATION:
         return
     if event is InputEventScreenTouch:
-        if event.pressed and event.position.distance_to(joystick_center) < 105.0 and joystick_touch == -1:
-            joystick_touch = event.index
+        if not event.pressed or event.canceled:
+            if event.index == joystick_touch:
+                joystick_touch = -1
+                joystick_axis = Vector2.ZERO
+                jump_was_pressed = false
+                get_viewport().set_input_as_handled()
+            elif touch_actions.erase(event.index):
+                get_viewport().set_input_as_handled()
+        elif not touch_actions.has(event.index) and event.index != joystick_touch:
+            var action := _touch_action_at(event.position)
+            if not action.is_empty():
+                touch_actions[event.index] = action
+                if action == "DASH":
+                    dash_queued = true
+                get_viewport().set_input_as_handled()
+            elif event.position.distance_to(joystick_center) < 105.0 and joystick_touch == -1:
+                joystick_touch = event.index
+                joystick_axis = CombatRules.touch_direction(event.position, joystick_center)
+                get_viewport().set_input_as_handled()
+    elif event is InputEventScreenDrag:
+        if event.index == joystick_touch:
             joystick_axis = CombatRules.touch_direction(event.position, joystick_center)
-        elif not event.pressed and event.index == joystick_touch:
-            joystick_touch = -1
-            joystick_axis = Vector2.ZERO
-            jump_was_pressed = false
-    elif event is InputEventScreenDrag and event.index == joystick_touch:
-        joystick_axis = CombatRules.touch_direction(event.position, joystick_center)
+            get_viewport().set_input_as_handled()
+        elif touch_actions.has(event.index):
+            # A finger owns the original control until release or cancellation.
+            get_viewport().set_input_as_handled()
+
+func _combat_input_enabled() -> bool:
+    return controls_help_label != null and CombatRules.combat_touch_enabled(in_menu, round_over,
+        manual_paused, controls_help_label.visible, has_game_focus)
+
+func _touch_action_at(position: Vector2) -> String:
+    for action in controls:
+        var button: Button = controls[action]
+        if button.is_visible_in_tree() and not button.disabled and button.get_global_rect().has_point(position):
+            return action
+    if dash_button != null and dash_button.is_visible_in_tree() and not dash_button.disabled and dash_button.get_global_rect().has_point(position):
+        return "DASH"
+    return ""
+
+func _action_held(action: String) -> bool:
+    return held[action] or action in touch_actions.values()
+
+func _clear_combat_input() -> void:
+    joystick_touch = -1
+    joystick_axis = Vector2.ZERO
+    jump_was_pressed = false
+    dash_queued = false
+    guard_was_pressed = false
+    parry_window = 0.0
+    touch_actions.clear()
+    for key in held:
+        held[key] = false
 
 func _process(delta: float) -> void:
     if fps_label.visible:
@@ -1746,10 +1773,10 @@ func _process(delta: float) -> void:
         vertical_input = -1.0
     elif Input.is_key_pressed(KEY_S):
         vertical_input = 1.0
-    var hit_pressed: bool = Input.is_key_pressed(KEY_J) or held["HIT"] or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_X))
+    var hit_pressed: bool = Input.is_key_pressed(KEY_J) or _action_held("HIT") or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_X))
     var jump_pressed: bool = CombatRules.directional_jump_requested(
         Input.is_key_pressed(KEY_W) or active_axis.y < -0.55, hit_pressed,
-        Input.is_key_pressed(KEY_SPACE) or held["JUMP"] or
+        Input.is_key_pressed(KEY_SPACE) or _action_held("JUMP") or
         (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_A)))
     player_crouching = vertical_input > 0.55 and y_left >= 610.0 and player_hitstun <= 0.0
     player_motion = CombatRules.horizontal_motion(active_axis.x, float(right_pressed) - float(left_pressed))
@@ -1760,7 +1787,7 @@ func _process(delta: float) -> void:
     if player_hitstun > 0.0:
         player_motion = 0.0
         dash_queued = false
-    var guard_requested: bool = (held["BLOCK"] or Input.is_key_pressed(KEY_K) or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_B))) and player_hitstun <= 0.0
+    var guard_requested: bool = (_action_held("BLOCK") or Input.is_key_pressed(KEY_K) or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_B))) and player_hitstun <= 0.0
     if guard_requested and not guard_was_pressed and not guard_exhausted and parry_cooldown <= 0.0:
         parry_window = 0.20
         parry_cooldown = 0.85
@@ -1868,7 +1895,7 @@ func _process(delta: float) -> void:
             if training_attack_timer <= 0.0 and absf(x_left - x_right) < 195.0:
                 training_attack_level = randi_range(-1, 1)
                 training_attack_windup = training_attack_telegraph()
-    var skill_pressed: bool = held["SKILL"] or Input.is_key_pressed(KEY_L) or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_Y))
+    var skill_pressed: bool = _action_held("SKILL") or Input.is_key_pressed(KEY_L) or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_Y))
     var can_skill: bool = skill_pressed and skill_energy >= skill_cost
     if (hit_pressed or can_skill) and player_hitstun <= 0.0 and attack_cooldown <= 0 and block_timer <= 0.0:
         player_attack_level = 0 if can_skill else CombatRules.attack_level(vertical_input)
