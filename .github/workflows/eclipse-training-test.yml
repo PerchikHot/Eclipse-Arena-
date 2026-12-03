@@ -1,0 +1,80 @@
+name: Eclipse Arena training test APK
+on:
+  push:
+    branches: ["dot/eclipse-training-drills"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eclipse-training-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: github.ref == 'refs/heads/dot/eclipse-training-drills'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot 4.3 and Android template
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          wget -q "$BASE/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          sudo install Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          wget -q "$BASE/Godot_v4.3-stable_export_templates.tpz"
+          unzip -j -q Godot_v4.3-stable_export_templates.tpz 'templates/android_debug.apk' -d "$HOME/.local/share/godot/export_templates/4.3.stable"
+      - name: Prepare Android SDK and isolated test package
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          echo "ECLIPSE_SDK=$SDK" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          sed -i 's|^package/unique_name=.*|package/unique_name="org.eclipsearena.drilltest"|; s|^package/name=.*|package/name="Eclipse Arena Training Test"|' export_presets.cfg
+          keytool -genkeypair -noprompt -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -keystore "$RUNNER_TEMP/eclipse-training-test.keystore" -storepass android -keypass android -dname "CN=Eclipse Arena Training Test"
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/eclipse-training-test.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+      - name: Run headless gameplay regression tests
+        run: |
+          set -euo pipefail
+          godot --headless --path . --editor --quit
+          timeout 90s godot --headless --path . --script res://tests/combat_rules_smoke.gd
+          timeout 90s godot --headless --path . --script res://tests/main_scene_smoke.gd
+      - name: Export and inspect test APK
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          APK=build/EclipseArena-Training-Test.apk
+          godot --headless --path . --export-debug "Android" "$APK"
+          test -s "$APK"
+          unzip -tq "$APK"
+          "$ECLIPSE_SDK/build-tools/35.0.0/apksigner" verify "$APK"
+          "$ECLIPSE_SDK/build-tools/35.0.0/aapt" dump badging "$APK" > build/EclipseArena-Training-Test.badging
+          grep "^package: name='org.eclipsearena.drilltest'" build/EclipseArena-Training-Test.badging
+          grep "^application-label:'Eclipse Arena Training Test'" build/EclipseArena-Training-Test.badging
+          grep '^native-code:' build/EclipseArena-Training-Test.badging
+          sha256sum "$APK" | tee build/EclipseArena-Training-Test.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EclipseArena-Training-Test
+          path: |
+            build/EclipseArena-Training-Test.apk
+            build/EclipseArena-Training-Test.sha256
+          if-no-files-found: error
+          retention-days: 14
