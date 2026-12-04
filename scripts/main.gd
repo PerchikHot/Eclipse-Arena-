@@ -1,6 +1,14 @@
 extends Node2D
 
 const CombatRules = preload("res://scripts/combat_rules.gd")
+const TOUCH_LAYOUT_WIDTH := 1280.0
+const TOUCH_ORIGINS := {
+    "JUMP": Vector2(1110, 524), "HIT": Vector2(1012, 610),
+    "BLOCK": Vector2(910, 535), "SKILL": Vector2(1160, 625),
+    "DASH": Vector2(750, 540),
+}
+var mirrored_touch := false
+var touch_layout_button: Button
 
 var hp_left := 100
 var hp_right := 100
@@ -196,6 +204,7 @@ func _ready() -> void:
     var saved_settings := ConfigFile.new()
     if saved_settings.load("user://settings.cfg") == OK:
         sound_muted = saved_settings.get_value("audio", "muted", false) == true
+        mirrored_touch = saved_settings.get_value("controls", "mirror_touch", false) == true
         # Restore the desktop display choice; Android keeps its own layout.
         if not OS.has_feature("mobile"):
             if saved_settings.get_value("display", "fullscreen", false) == true:
@@ -269,8 +278,7 @@ func _ready() -> void:
         button.text = {"JUMP": "ПРЫЖОК", "HIT": "УДАР", "BLOCK": "БЛОК", "SKILL": "СПЕЦ"}[label]
         # Native touch uses each button's full rectangle. Keep a gap between
         # them even when canvas_items scales the arena onto a small screen.
-        var positions := {"JUMP": Vector2(1110, 524), "HIT": Vector2(1012, 610), "BLOCK": Vector2(910, 535), "SKILL": Vector2(1160, 625)}
-        button.position = positions[label]
+        button.position = TOUCH_ORIGINS[label]
         button.size = Vector2(92, 92)
         button.add_theme_font_size_override("font_size", 16)
         var normal := StyleBoxFlat.new()
@@ -293,7 +301,7 @@ func _ready() -> void:
         button.button_up.connect(func(): held[label] = false)
     dash_button = Button.new()
     dash_button.text = "РЫВОК" if OS.has_feature("mobile") else "РЫВОК (SHIFT)"
-    dash_button.position = Vector2(750, 540)
+    dash_button.position = TOUCH_ORIGINS["DASH"]
     dash_button.size = Vector2(115, 68)
     dash_button.pressed.connect(func() -> void:
         if _combat_input_enabled():
@@ -752,7 +760,16 @@ func _build_menu_controls() -> void:
     _guide_label(menu_controls_page, "TouchGuide", touch_copy, Rect2(65, 210, 550, 325), 25, Color("#ecf5ff"))
     _guide_label(menu_controls_page, "KeyboardGuide", keyboard_copy, Rect2(665, 210, 550, 325), 25, Color("#ecf5ff"))
     _guide_label(menu_controls_page, "TryGuide", "Потренировать приёмы можно без таймера: МЕНЮ → ТРЕНИРОВКА.",
-        Rect2(65, 562, 750, 45), 22, Color("#b4c6e3"))
+        Rect2(65, 510, 750, 45), 22, Color("#b4c6e3"))
+
+    touch_layout_button = Button.new()
+    touch_layout_button.name = "TouchLayout"
+    touch_layout_button.position = Vector2(65, 578)
+    touch_layout_button.size = Vector2(650, 78)
+    touch_layout_button.add_theme_font_size_override("font_size", 23)
+    _sync_touch_layout_caption()
+    touch_layout_button.pressed.connect(_toggle_touch_layout)
+    menu_controls_page.add_child(touch_layout_button)
 
     menu_controls_back = Button.new()
     menu_controls_back.name = "ControlsBack"
@@ -762,6 +779,22 @@ func _build_menu_controls() -> void:
     menu_controls_back.add_theme_font_size_override("font_size", 25)
     menu_controls_back.pressed.connect(_close_menu_controls)
     menu_controls_page.add_child(menu_controls_back)
+
+func _sync_touch_layout_caption() -> void:
+    touch_layout_button.text = "СЕНСОР: ДЖОЙСТИК СПРАВА" if mirrored_touch else "СЕНСОР: ДЖОЙСТИК СЛЕВА"
+
+func _toggle_touch_layout() -> void:
+    if not in_menu or not menu_controls_page.visible:
+        return
+    var settings := ConfigFile.new()
+    settings.load("user://settings.cfg")
+    settings.set_value("controls", "mirror_touch", not mirrored_touch)
+    if settings.save("user://settings.cfg") != OK:
+        return
+    mirrored_touch = not mirrored_touch
+    _sync_touch_layout_caption()
+    _layout_touch_controls()
+    play_sound("menu")
 
 func _open_menu_controls() -> void:
     if not menu_layer.visible:
@@ -1293,14 +1326,30 @@ func toggle_result_details() -> void:
     result_scroll.scroll_vertical = 0
 
 
+func _touch_origin(action: String, width: float) -> Vector2:
+    var origin: Vector2 = TOUCH_ORIGINS[action]
+    if mirrored_touch:
+        origin.x = TOUCH_LAYOUT_WIDTH - origin.x - width
+    return origin
+
+func _layout_touch_controls() -> void:
+    var viewport_size := get_viewport_rect().size
+    joystick_center = CombatRules.joystick_center_for_viewport(viewport_size)
+    if mirrored_touch:
+        joystick_center.x = viewport_size.x - joystick_center.x
+    for action in controls:
+        var button: Button = controls[action]
+        button.position = _touch_origin(action, button.size.x)
+    if dash_button != null:
+        dash_button.position = _touch_origin("DASH", dash_button.size.x)
+    # Release active inputs before different controls occupy their old positions.
+    _clear_combat_input()
+    queue_redraw()
+
 func _layout_result_overlay() -> void:
     if result_panel == null or result_label == null or restart_button == null or change_fighter_button == null:
         return
-    # A fixed Y=643 joystick was unreachable on small Android windows.
-    # Drop an active touch on resize so movement cannot stick after rotation.
-    var next_center := CombatRules.joystick_center_for_viewport(get_viewport_rect().size)
-    joystick_center = next_center
-    _clear_combat_input()
+    _layout_touch_controls()
     var rects := CombatRules.result_overlay_rects(get_viewport_rect().size)
     var panel_rect: Rect2 = rects["panel"]
     var restart_rect: Rect2 = rects["restart"]
