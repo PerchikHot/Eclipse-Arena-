@@ -96,6 +96,8 @@ var costume_button: Button
 var selection_preview: TextureRect
 var selection_name: Label
 var selection_choice := 0
+var reduced_effects := false
+var effects_button: Button
 var impact_flash := 0.0
 var joystick_center := Vector2(112, 643)
 var joystick_axis := Vector2.ZERO
@@ -205,6 +207,7 @@ func _ready() -> void:
     if saved_settings.load("user://settings.cfg") == OK:
         sound_muted = saved_settings.get_value("audio", "muted", false) == true
         mirrored_touch = saved_settings.get_value("controls", "mirror_touch", false) == true
+        reduced_effects = saved_settings.get_value("display", "reduced_effects", false) == true
         # Restore the desktop display choice; Android keeps its own layout.
         if not OS.has_feature("mobile"):
             if saved_settings.get_value("display", "fullscreen", false) == true:
@@ -765,11 +768,21 @@ func _build_menu_controls() -> void:
     touch_layout_button = Button.new()
     touch_layout_button.name = "TouchLayout"
     touch_layout_button.position = Vector2(65, 578)
-    touch_layout_button.size = Vector2(650, 78)
-    touch_layout_button.add_theme_font_size_override("font_size", 23)
+    touch_layout_button.size = Vector2(410, 78)
+    touch_layout_button.add_theme_font_size_override("font_size", 20)
     _sync_touch_layout_caption()
     touch_layout_button.pressed.connect(_toggle_touch_layout)
     menu_controls_page.add_child(touch_layout_button)
+
+    effects_button = Button.new()
+    effects_button.name = "ReducedEffects"
+    effects_button.position = Vector2(488, 578)
+    effects_button.size = Vector2(384, 78)
+    effects_button.add_theme_font_size_override("font_size", 20)
+    effects_button.tooltip_text = "Без вспышек на всей арене и пульсации полос здоровья"
+    _sync_effects_caption()
+    effects_button.pressed.connect(_toggle_reduced_effects)
+    menu_controls_page.add_child(effects_button)
 
     menu_controls_back = Button.new()
     menu_controls_back.name = "ControlsBack"
@@ -779,6 +792,28 @@ func _build_menu_controls() -> void:
     menu_controls_back.add_theme_font_size_override("font_size", 25)
     menu_controls_back.pressed.connect(_close_menu_controls)
     menu_controls_page.add_child(menu_controls_back)
+
+func _sync_effects_caption() -> void:
+    effects_button.text = "ЭФФЕКТЫ: СПОКОЙНЫЕ" if reduced_effects else "ЭФФЕКТЫ: ОБЫЧНЫЕ"
+
+func _toggle_reduced_effects() -> void:
+    if not in_menu or not menu_controls_page.visible:
+        return
+    var settings := ConfigFile.new()
+    settings.load("user://settings.cfg")
+    settings.set_value("display", "reduced_effects", not reduced_effects)
+    if settings.save("user://settings.cfg") != OK:
+        return
+    reduced_effects = not reduced_effects
+    _sync_effects_caption()
+    queue_redraw()
+    play_sound("menu")
+
+func _arena_flash_opacity() -> float:
+    return 0.0 if reduced_effects else impact_flash
+
+func _critical_outline_opacity() -> float:
+    return 0.72 if reduced_effects else 0.55 + 0.35 * sin(animation_clock * 7.0)
 
 func _sync_touch_layout_caption() -> void:
     touch_layout_button.text = "СЕНСОР: ДЖОЙСТИК СПРАВА" if mirrored_touch else "СЕНСОР: ДЖОЙСТИК СЛЕВА"
@@ -2334,8 +2369,9 @@ func _draw() -> void:
         draw_circle(Vector2(x_right, 470), 12.0 + enemy_hit_fx * 55.0, Color("#ffd56c", enemy_hit_fx * 3.0))
     if player_hit_fx > 0.0:
         draw_circle(Vector2(x_left, y_left - 140.0), 12.0 + player_hit_fx * 55.0, Color("#ffd56c", player_hit_fx * 3.0))
-    if impact_flash > 0.0:
-        draw_rect(Rect2(0, 0, 1280, 610), Color(1.0, 0.9, 0.96, impact_flash))
+    var flash_opacity := _arena_flash_opacity()
+    if flash_opacity > 0.0:
+        draw_rect(Rect2(0, 0, 1280, 610), Color(1.0, 0.9, 0.96, flash_opacity))
     # Верхняя панель: здоровье, энергия, таймер и текущий раунд.
     draw_rect(Rect2(0, 0, 1280, 125), Color("#0c0c20", 0.89))
     draw_rect(Rect2(35, 39, 460, 30), Color("#172947"))
@@ -2353,9 +2389,9 @@ func _draw() -> void:
         draw_line(Vector2(40.0 + marker, 44), Vector2(40.0 + marker, 64), Color("#0b1830", 0.7), 2.0)
         draw_line(Vector2(790.0 + marker, 44), Vector2(790.0 + marker, 64), Color("#0b1830", 0.7), 2.0)
     if hp_left <= 25:
-        draw_rect(Rect2(35, 39, 460, 30), Color("#ff637d", 0.55 + 0.35 * sin(animation_clock * 7.0)), false, 3.0)
+        draw_rect(Rect2(35, 39, 460, 30), Color("#ff637d", _critical_outline_opacity()), false, 3.0)
     if hp_right <= 25:
-        draw_rect(Rect2(785, 39, 460, 30), Color("#ff637d", 0.55 + 0.35 * sin(animation_clock * 7.0)), false, 3.0)
+        draw_rect(Rect2(785, 39, 460, 30), Color("#ff637d", _critical_outline_opacity()), false, 3.0)
     draw_rect(Rect2(35, 78, 460, 14), Color("#29253f"))
     draw_rect(Rect2(785, 78, 460, 14), Color("#29253f"))
     draw_rect(Rect2(40, 81, skill_energy * 4.5, 8), Color("#b49aff"))
