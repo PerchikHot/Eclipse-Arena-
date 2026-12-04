@@ -83,6 +83,7 @@ func _test_touch_combat(game) -> void:
         failures.append("Restarting must not inherit held guard")
     failures.append_array(_test_training_drills(game))
     failures.append_array(_test_ranked_transition(game))
+    failures.append_array(_test_recent_rounds(game))
     game.stop_active_sounds()
     game.queue_free()
     await create_timer(0.2).timeout
@@ -244,4 +245,39 @@ func _test_ranked_transition(game) -> PackedStringArray:
         failures.append("Rematch must reset scores, health and the timer")
     if game.career_record != previous_record + Vector3i(2, 0, 1):
         failures.append("A ranked bout must count exactly one career result per round")
+    return failures
+
+
+func _test_recent_rounds(game) -> PackedStringArray:
+    var failures := PackedStringArray()
+    game.training_mode = false
+    game.select_fighter(0)
+    game.match_target_wins = 0
+    for index in range(7):
+        if index > 0:
+            game.restart_round()
+        if index % 2 == 0:
+            game.round_seconds = 0.0
+            game.finish_round(0)
+        else:
+            game.hp_right = 0
+            game.finish_round(1)
+    if game.match_round_history.size() != 5:
+        failures.append("Endless combat must only keep the five recent rounds")
+    elif game.match_round_history[0] != "3. Ничья · по времени" or game.match_round_history[4] != "7. Ничья · по времени":
+        failures.append("History must keep absolute round numbers and timeout decisions")
+    var report: String = game.result_full_text
+    if not report.contains("6. Победа · нокаут") or report.contains("1. Ничья · по времени"):
+        failures.append("Expanded result should include recent knockout, not dropped history")
+    if game.result_label.text.contains("РАУНДЫ ЭТОГО МАТЧА"):
+        failures.append("Compact results must stay uncluttered")
+    game.select_fighter(0)
+    if not game.match_round_history.is_empty():
+        failures.append("Changing fighter must reset the match timeline")
+    game.match_target_wins = 1
+    game.hp_right = 0
+    game.finish_round(1)
+    game.restart_round()
+    if not game.match_round_history.is_empty():
+        failures.append("A rematch must not inherit the old timeline")
     return failures
