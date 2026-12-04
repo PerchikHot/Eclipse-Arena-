@@ -1688,7 +1688,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _input(event: InputEvent) -> void:
     if menu_controls_page != null and event is InputEventKey and event.pressed and not event.echo:
-        var desktop_help := not OS.has_feature("mobile") and event.keycode == KEY_F1
+        var desktop_help: bool = not OS.has_feature("mobile") and event.keycode == KEY_F1
         if menu_controls_page.visible and (event.keycode == KEY_ESCAPE or desktop_help):
             _close_menu_controls()
             get_viewport().set_input_as_handled()
