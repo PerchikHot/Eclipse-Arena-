@@ -52,6 +52,9 @@ var cooldown_label: Label
 var accuracy_label: Label
 var in_menu := true
 var menu_layer: Control
+var menu_controls_page: Control
+var menu_controls_button: Button
+var menu_controls_back: Button
 var pause_button: Button
 var pause_toggle_button: Button
 var pause_overlay: Label
@@ -583,6 +586,14 @@ func _ready() -> void:
     training_button.add_theme_font_size_override("font_size", 22)
     training_button.pressed.connect(_choose_new_bout.bind(true))
     menu_layer.add_child(training_button)
+    menu_controls_button = Button.new()
+    menu_controls_button.name = "MenuControls"
+    menu_controls_button.text = "УПРАВЛЕНИЕ"
+    menu_controls_button.position = Vector2(470, 335)
+    menu_controls_button.size = Vector2(390, 75)
+    menu_controls_button.add_theme_font_size_override("font_size", 24)
+    menu_controls_button.pressed.connect(_open_menu_controls)
+    menu_layer.add_child(menu_controls_button)
     var reset_button := Button.new()
     reset_button.text = "НОВЫЙ БОЙ"
     reset_button.position = Vector2(55, 430)
@@ -704,8 +715,65 @@ func _ready() -> void:
         show_menu()
     )
     selection_layer.add_child(back_button)
+    _build_menu_controls()
     _style_veyrion_buttons()
     show_menu()
+
+func _guide_label(parent: Control, node_name: String, copy: String, box: Rect2, font_size: int, color: Color) -> void:
+    var label := Label.new()
+    label.name = node_name
+    label.text = copy
+    label.position = box.position
+    label.size = box.size
+    label.add_theme_font_size_override("font_size", font_size)
+    label.add_theme_color_override("font_color", color)
+    label.add_theme_constant_override("line_spacing", 9)
+    parent.add_child(label)
+
+func _build_menu_controls() -> void:
+    menu_controls_page = Control.new()
+    menu_controls_page.name = "ControlsPage"
+    add_child(menu_controls_page)
+    menu_controls_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    menu_controls_page.hide()
+
+    var background := ColorRect.new()
+    background.color = Color("#10152e")
+    menu_controls_page.add_child(background)
+    background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+    _guide_label(menu_controls_page, "GuideTitle", "УПРАВЛЕНИЕ", Rect2(65, 55, 1100, 75), 48, Color("#e9c8ff"))
+    _guide_label(menu_controls_page, "TouchTitle", "ANDROID  •  СЕНСОР", Rect2(65, 155, 550, 48), 30, Color("#a3d5ff"))
+    _guide_label(menu_controls_page, "KeyboardTitle", "WINDOWS  •  КЛАВИАТУРА", Rect2(665, 155, 550, 48), 30, Color("#a3d5ff"))
+    var touch_copy := "Джойстик ← / →: ходьба\nВниз: присесть  •  вверх или ПРЫЖОК\nУДАР: корпус  •  вверх + УДАР: голова\nВниз + УДАР: ноги\nБЛОК: стоя — верх, сидя — низ\nСПЕЦ: особая атака  •  РЫВОК: уклон\nПАУЗА: остановить бой"
+    var keyboard_copy := "A / D: ходьба  •  S: присесть\nW / ПРОБЕЛ: прыжок\nJ: корпус  •  W + J: голова\nS + J: ноги\nK: верхний блок  •  S + K: нижний\nL: особая атака  •  Shift: рывок\nP: пауза  •  F1: помощь в бою"
+    _guide_label(menu_controls_page, "TouchGuide", touch_copy, Rect2(65, 210, 550, 325), 25, Color("#ecf5ff"))
+    _guide_label(menu_controls_page, "KeyboardGuide", keyboard_copy, Rect2(665, 210, 550, 325), 25, Color("#ecf5ff"))
+    _guide_label(menu_controls_page, "TryGuide", "Потренировать приёмы можно без таймера: МЕНЮ → ТРЕНИРОВКА.",
+        Rect2(65, 562, 750, 45), 22, Color("#b4c6e3"))
+
+    menu_controls_back = Button.new()
+    menu_controls_back.name = "ControlsBack"
+    menu_controls_back.text = "НАЗАД В МЕНЮ"
+    menu_controls_back.position = Vector2(885, 578)
+    menu_controls_back.size = Vector2(330, 78)
+    menu_controls_back.add_theme_font_size_override("font_size", 25)
+    menu_controls_back.pressed.connect(_close_menu_controls)
+    menu_controls_page.add_child(menu_controls_back)
+
+func _open_menu_controls() -> void:
+    if not menu_layer.visible:
+        return
+    menu_layer.hide()
+    menu_controls_page.show()
+    menu_controls_back.grab_focus()
+
+func _close_menu_controls() -> void:
+    if not menu_controls_page.visible:
+        return
+    menu_controls_page.hide()
+    menu_layer.show()
+    menu_controls_button.grab_focus()
 
 # A shared theme for real menu, selection and training controls on both
 # Android and Windows. Circular combat controls retain their distinct HUD.
@@ -956,6 +1024,7 @@ func show_menu() -> void:
     pause_overlay.visible = false
     pause_toggle_button.text = "ПАУЗА" if OS.has_feature("mobile") else "ПАУЗА (P)"
     in_menu = true
+    menu_controls_page.hide()
     sync_pause_overlay()
     # Release touch and button states when leaving combat so returning to
     # the arena cannot trigger a stuck attack, block, or movement.
@@ -1618,6 +1687,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
         get_viewport().set_input_as_handled()
 
 func _input(event: InputEvent) -> void:
+    if menu_controls_page != null and event is InputEventKey and event.pressed and not event.echo:
+        var desktop_help := not OS.has_feature("mobile") and event.keycode == KEY_F1
+        if menu_controls_page.visible and (event.keycode == KEY_ESCAPE or desktop_help):
+            _close_menu_controls()
+            get_viewport().set_input_as_handled()
+            return
+        if menu_layer.visible and desktop_help:
+            _open_menu_controls()
+            get_viewport().set_input_as_handled()
+            return
     # Capture selection shortcuts before UI buttons consume arrow/Enter keys.
     if selection_layer.visible and event is InputEventKey and event.pressed and not event.echo:
         match event.keycode:
