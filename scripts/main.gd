@@ -21,6 +21,8 @@ var held := {}
 # Native touches are independent of mouse-driven Button signals.
 var touch_actions := {}
 var round_over := false
+const ROUND_HISTORY_LIMIT := 5
+var match_round_history := PackedStringArray()
 var player_wins := 0
 var enemy_wins := 0
 var draws := 0
@@ -906,6 +908,7 @@ func select_fighter(index: int) -> void:
     player_wins = 0
     enemy_wins = 0
     draws = 0
+    match_round_history.clear()
     training_knockouts = 0
     training_guarded_hits = 0
     training_attack_attempts = 0
@@ -1394,6 +1397,7 @@ func restart_round() -> void:
         player_wins = 0
         enemy_wins = 0
         draws = 0
+        match_round_history.clear()
         match_finished = false
         score_label.text = "ИГРОК 0 : 0 ПРОТИВНИК  •  НИЧЬИХ: 0"
     controls_help_label.visible = false
@@ -1508,10 +1512,20 @@ func finish_round(outcome: int) -> void:
         draws += 1
         result_label.text = "НИЧЬЯ!"
     # Distinguish a time-limit decision from a knockout for both platforms.
+    var decision := ""
     if round_seconds <= 0.0:
-        result_label.text += "\nПО ВРЕМЕНИ"
+        decision = "ПО ВРЕМЕНИ"
     elif hp_left <= 0 or hp_right <= 0:
-        result_label.text += "\nНОКАУТ"
+        decision = "НОКАУТ"
+    if not decision.is_empty():
+        result_label.text += "\n" + decision
+    var short_outcome := "Победа" if outcome > 0 else ("Поражение" if outcome < 0 else "Ничья")
+    var round_entry := "%d. %s" % [player_wins + enemy_wins + draws, short_outcome]
+    if not decision.is_empty():
+        round_entry += " · " + decision.to_lower()
+    match_round_history.append(round_entry)
+    if match_round_history.size() > ROUND_HISTORY_LIMIT:
+        match_round_history.remove_at(0)
     # Explain timeout victories and narrow defeats with exact remaining HP.
     # Time spent in active combat excludes pauses and background interruptions.
     # A knockout and a time-limit decision now show comparable durations.
@@ -1562,6 +1576,8 @@ func finish_round(outcome: int) -> void:
         restart_button.text = "СЛЕД. РАУНД" if OS.has_feature("mobile") else "СЛЕД. РАУНД (R)"
     # Keep the first mobile result readable: show the headline, remaining HP,
     # damage and rank. Full stats remain available through the panel button.
+    result_label.text += "\nРАУНДЫ ЭТОГО МАТЧА (до %d последних):\n" % ROUND_HISTORY_LIMIT
+    result_label.text += "\n".join(match_round_history)
     result_full_text = result_label.text
     result_details_expanded = false
     result_label.text = CombatRules.compact_result_summary(result_full_text)
