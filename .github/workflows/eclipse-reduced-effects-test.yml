@@ -1,0 +1,87 @@
+name: Eclipse Arena Android reduced effects preview
+on:
+  push:
+    branches:
+      - 'dot/eclipse-reduced-effects-dec04'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eclipse-reduced-effects-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: github.ref == 'refs/heads/dot/eclipse-reduced-effects-dec04'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot 4.3 and Android template
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          wget -q "$BASE/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          sudo install Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          wget -q "$BASE/Godot_v4.3-stable_export_templates.tpz"
+          unzip -j -q Godot_v4.3-stable_export_templates.tpz 'templates/android_debug.apk' -d "$HOME/.local/share/godot/export_templates/4.3.stable"
+      - name: Prepare Android SDK and isolated test package
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          echo "ECLIPSE_SDK=$SDK" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          sed -i 's|^package/unique_name=.*|package/unique_name="org.eclipsearena.reducedeffectstest"|; s|^package/name=.*|package/name="Eclipse Arena Reduced Effects Test"|' export_presets.cfg
+          keytool -genkeypair -noprompt -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -keystore "$RUNNER_TEMP/eclipse-reduced-effects-test.keystore" -storepass android -keypass android -dname "CN=Eclipse Arena Reduced Effects Test"
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/eclipse-reduced-effects-test.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+      - name: Run headless gameplay regression tests
+        run: |
+          set -euo pipefail
+          godot --headless --path . --editor --quit
+          timeout 90s godot --headless --path . --script res://tests/combat_rules_smoke.gd
+          timeout 90s godot --headless --path . --script res://tests/main_scene_smoke.gd
+          timeout 90s godot --headless --path . --script res://tests/menu_controls_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/eclipse-touch-test-data" timeout 90s godot --headless --path . --script res://tests/mirrored_touch_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/eclipse-effects-test-data" timeout 90s godot --headless --path . --script res://tests/reduced_effects_smoke.gd
+      - name: Export and inspect test APK
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          APK=build/EclipseArena-Reduced-Effects-Test.apk
+          godot --headless --path . --export-debug "Android" "$APK"
+          test -s "$APK"
+          unzip -tq "$APK"
+          "$ECLIPSE_SDK/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ECLIPSE_SDK/build-tools/35.0.0/aapt" dump badging "$APK" > build/EclipseArena-Reduced-Effects-Test.badging
+          grep "^package: name='org.eclipsearena.reducedeffectstest'" build/EclipseArena-Reduced-Effects-Test.badging
+          grep "^application-label:'Eclipse Arena Reduced Effects Test'" build/EclipseArena-Reduced-Effects-Test.badging
+          grep '^native-code:' build/EclipseArena-Reduced-Effects-Test.badging
+          sha256sum "$APK" | tee build/EclipseArena-Reduced-Effects-Test.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EclipseArena-Reduced-Effects-Test
+          path: |
+            build/EclipseArena-Reduced-Effects-Test.apk
+            build/EclipseArena-Reduced-Effects-Test.sha256
+          if-no-files-found: error
+          retention-days: 14
