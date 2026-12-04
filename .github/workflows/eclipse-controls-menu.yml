@@ -1,7 +1,8 @@
 name: Eclipse Arena main menu controls test APK
 on:
   push:
-    branches: ["dot/eclipse-controls-menu"]
+    branches:
+      - 'dot/eclipse-controls-menu'
   workflow_dispatch:
 
 permissions:
@@ -56,6 +57,15 @@ jobs:
           godot --headless --path . --editor --quit
           timeout 90s godot --headless --path . --script res://tests/combat_rules_smoke.gd
           timeout 90s godot --headless --path . --script res://tests/main_scene_smoke.gd
+          cp scripts/main.gd "$RUNNER_TEMP/eclipse-controls-green.gd"
+          git show 2350edfe7412bc7c3784b99c18aad93cd35728e2:scripts/main.gd > scripts/main.gd
+          set +e
+          timeout 90s godot --headless --path . --script res://tests/menu_controls_smoke.gd > "$RUNNER_TEMP/eclipse-controls-red.log" 2>&1
+          RED_STATUS=$?
+          set -e
+          cp "$RUNNER_TEMP/eclipse-controls-green.gd" scripts/main.gd
+          test "$RED_STATUS" -eq 1
+          grep -F 'A new player must find a controls guide before starting combat' "$RUNNER_TEMP/eclipse-controls-red.log"
           timeout 90s godot --headless --path . --script res://tests/menu_controls_smoke.gd
       - name: Export and inspect test APK
         run: |
