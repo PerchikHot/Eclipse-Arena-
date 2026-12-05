@@ -191,6 +191,9 @@ var training_challenge_button: Button
 var training_challenge_running := false
 var training_challenge_remaining := 60.0
 var training_challenge_best := 0
+const TRAINING_PACE_NAMES := ["МЕДЛЕННЫЙ", "ОБЫЧНЫЙ", "БЫСТРЫЙ"]
+var training_pace_bests: Array[int] = [0, 0, 0]
+var training_pace_streaks: Array[int] = [0, 0, 0]
 var training_challenge_result := ""
 var timer_warning_active := false
 var final_countdown_active := false
@@ -236,6 +239,13 @@ func _ready() -> void:
         var saved_streak = saved_settings.get_value("training", "best_defense_streak", 0)
         if typeof(saved_streak) == TYPE_INT and saved_streak >= 0 and saved_streak <= 99999:
             training_challenge_best_streak = saved_streak
+        for pace in range(TRAINING_PACE_NAMES.size()):
+            var points = saved_settings.get_value("training", "defense_60s_pace_%d" % pace, 0)
+            var streak = saved_settings.get_value("training", "defense_streak_pace_%d" % pace, 0)
+            if typeof(points) == TYPE_INT and points >= 0 and points <= 99999:
+                training_pace_bests[pace] = points
+            if typeof(streak) == TYPE_INT and streak >= 0 and streak <= 99999:
+                training_pace_streaks[pace] = streak
         var stored_training_pace = saved_settings.get_value("training", "attack_pace", 1)
         if typeof(stored_training_pace) == TYPE_INT and stored_training_pace in [0, 1, 2]:
             training_attack_pace = stored_training_pace
@@ -377,7 +387,8 @@ func _ready() -> void:
     add_child(training_single_button)
     training_attack_label = Label.new()
     training_attack_label.position = Vector2(780, 345)
-    training_attack_label.size = Vector2(260, 38)
+    training_attack_label.size = Vector2(285, 42)
+    training_attack_label.add_theme_font_size_override("font_size", 13)
     training_attack_label.add_theme_color_override("font_color", Color("#ffd17a"))
     training_attack_label.visible = false
     add_child(training_attack_label)
@@ -1149,6 +1160,8 @@ func _sync_training_drill_controls() -> void:
     training_height_button.text = "УДАР МИШЕНИ: " + height
     training_spacing_button.disabled = training_challenge_running
     training_height_button.disabled = training_challenge_running
+    if training_pace_button != null:
+        training_pace_button.disabled = training_challenge_running
     _sync_training_single_button()
 
 func _sync_training_single_button() -> void:
@@ -1225,7 +1238,10 @@ func training_attack_telegraph() -> float:
     return 1.0 if training_attack_pace == 0 else 0.4 if training_attack_pace == 2 else 0.65
 
 func training_pace_caption() -> String:
-    return "ТЕМП МИШЕНИ: " + ["МЕДЛЕННЫЙ", "ОБЫЧНЫЙ", "БЫСТРЫЙ"][training_attack_pace]
+    return "ТЕМП МИШЕНИ: " + TRAINING_PACE_NAMES[training_attack_pace]
+
+func _training_pace_record_caption(pace: int) -> String:
+    return "%s • РЕКОРД %d" % [TRAINING_PACE_NAMES[pace], training_pace_bests[pace]]
 
 func cycle_training_attack_pace() -> void:
     if not training_mode or in_menu or round_over or manual_paused:
@@ -1234,6 +1250,9 @@ func cycle_training_attack_pace() -> void:
         return
     training_attack_pace = (training_attack_pace + 1) % 3
     training_pace_button.text = training_pace_caption()
+    training_challenge_result = ""
+    if not training_attack_enabled:
+        training_attack_label.text = _training_pace_record_caption(training_attack_pace)
     training_attack_timer = training_attack_interval()
     training_attack_windup = 0.0
     _sync_training_single_button()
@@ -1291,8 +1310,13 @@ func finish_training_challenge(completed: bool) -> void:
     var score := CombatRules.defense_challenge_score(successful_parries, training_dodges)
     var eligible := CombatRules.eligible_defense_record(
         completed, training_attack_attempts)
+    var pace := training_attack_pace
     if eligible and (score > training_challenge_best or
-            training_best_defense_streak > training_challenge_best_streak):
+            training_best_defense_streak > training_challenge_best_streak or
+            score > training_pace_bests[pace] or
+            training_best_defense_streak > training_pace_streaks[pace]):
+        training_pace_bests[pace] = maxi(training_pace_bests[pace], score)
+        training_pace_streaks[pace] = maxi(training_pace_streaks[pace], training_best_defense_streak)
         training_challenge_best = maxi(training_challenge_best, score)
         training_challenge_best_streak = maxi(
             training_challenge_best_streak, training_best_defense_streak)
@@ -1300,14 +1324,16 @@ func finish_training_challenge(completed: bool) -> void:
         settings.load("user://settings.cfg")
         settings.set_value("training", "best_defense_60s", training_challenge_best)
         settings.set_value("training", "best_defense_streak", training_challenge_best_streak)
+        settings.set_value("training", "defense_60s_pace_%d" % pace, training_pace_bests[pace])
+        settings.set_value("training", "defense_streak_pace_%d" % pace, training_pace_streaks[pace])
         settings.save("user://settings.cfg")
     var rank := CombatRules.defense_challenge_grade(
         successful_parries, training_dodges, training_attack_attempts)
     var result_title := "ПРЕРВАНО" if not completed else (
         "ИТОГ" if eligible else "НЕ ЗАЧТЕНО (меньше 3 атак)")
-    training_challenge_result = result_title + " • ЗАЩИТА: %d • РЕКОРД: %d • РАНГ: %s • СЕРИЯ: %d (рекорд %d)" % [
-        score, training_challenge_best, rank,
-        training_best_defense_streak, training_challenge_best_streak]
+    training_challenge_result = "%s: %d • РАНГ %s\n%s • СЕРИЯ %d/%d" % [
+        result_title, score, rank, _training_pace_record_caption(pace),
+        training_best_defense_streak, training_pace_streaks[pace]]
     training_attack_label.text = training_challenge_result
     play_sound("victory" if completed else "menu")
 
@@ -1965,8 +1991,6 @@ func _process(delta: float) -> void:
                 score_label.text += " • ОЧКИ: %d • ЗАЩИТА: %d%% • СЕРИЯ: %d" % [
                     CombatRules.defense_challenge_score(successful_parries, training_dodges),
                     accuracy, training_defense_streak]
-            if training_challenge_result != "":
-                score_label.text += " • " + training_challenge_result
             update_training_range()
     animation_clock += delta
     if not training_mode:
