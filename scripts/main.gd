@@ -2,6 +2,9 @@ extends Node2D
 
 const CombatRules = preload("res://scripts/combat_rules.gd")
 const TOUCH_LAYOUT_WIDTH := 1280.0
+const STANDARD_DASH_MOBILE := Vector2(115, 68)
+# The desktop Shift hint needs the full width even after a theme/layout refresh.
+const STANDARD_DASH_DESKTOP := Vector2(123, 68)
 const TOUCH_ORIGINS := {
     "JUMP": Vector2(1110, 524), "HIT": Vector2(1012, 610),
     "BLOCK": Vector2(910, 535), "SKILL": Vector2(1160, 625),
@@ -324,7 +327,7 @@ func _ready() -> void:
     dash_button = Button.new()
     dash_button.text = "РЫВОК" if OS.has_feature("mobile") else "РЫВОК (SHIFT)"
     dash_button.position = TOUCH_ORIGINS["DASH"]
-    dash_button.size = Vector2(115, 68)
+    dash_button.size = STANDARD_DASH_MOBILE if OS.has_feature("mobile") else STANDARD_DASH_DESKTOP
     dash_button.pressed.connect(func() -> void:
         if _combat_input_enabled():
             dash_queued = true
@@ -1498,7 +1501,7 @@ func _layout_touch_controls() -> void:
             dash_button.size = hitbox.size
             dash_button.position = hitbox.position
         else:
-            dash_button.size = Vector2(115, 68)
+            dash_button.size = STANDARD_DASH_MOBILE if OS.has_feature("mobile") else STANDARD_DASH_DESKTOP
             dash_button.position = _touch_origin("DASH", dash_button.size.x)
     # Release active inputs before different controls occupy their old positions.
     _clear_combat_input()
