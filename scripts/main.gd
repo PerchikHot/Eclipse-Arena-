@@ -170,6 +170,7 @@ var training_spacing_index := 0
 var training_height_index := 0
 var training_guard_button: Button
 var training_attack_button: Button
+var training_single_button: Button
 var training_attack_label: Label
 var training_attack_enabled := false
 var training_attack_pace := 1 # 0 slow, 1 normal, 2 fast
@@ -364,6 +365,16 @@ func _ready() -> void:
     training_challenge_button.text = "ЗАЩИТА 60 С • СТАРТ"
     training_challenge_button.pressed.connect(toggle_training_challenge)
     add_child(training_challenge_button)
+    training_single_button = Button.new()
+    training_single_button.name = "SingleTrainingStrike"
+    training_single_button.text = "ОДИН УДАР МИШЕНИ"
+    training_single_button.tooltip_text = "Один замах в выбранном темпе. Выключи автоатаки."
+    training_single_button.position = Vector2(780, 448)
+    training_single_button.size = Vector2(260, 46)
+    training_single_button.focus_mode = Control.FOCUS_NONE
+    training_single_button.visible = false
+    training_single_button.pressed.connect(request_training_strike)
+    add_child(training_single_button)
     training_attack_label = Label.new()
     training_attack_label.position = Vector2(780, 345)
     training_attack_label.size = Vector2(260, 38)
@@ -895,6 +906,7 @@ func show_selection() -> void:
     training_attack_button.visible = false
     training_pace_button.visible = false
     training_challenge_button.visible = false
+    training_single_button.visible = false
     training_attack_label.visible = false
     training_challenge_button.visible = false
     training_range_label.visible = false
@@ -1089,6 +1101,8 @@ func show_menu() -> void:
     # It cannot remain active invisibly behind the main menu.
     if training_challenge_running:
         finish_training_challenge(false)
+    training_attack_windup = 0.0
+    training_single_button.visible = false
     controls_help_label.visible = false
     play_sound("menu")
     manual_paused = false
@@ -1135,6 +1149,29 @@ func _sync_training_drill_controls() -> void:
     training_height_button.text = "УДАР МИШЕНИ: " + height
     training_spacing_button.disabled = training_challenge_running
     training_height_button.disabled = training_challenge_running
+    _sync_training_single_button()
+
+func _sync_training_single_button() -> void:
+    if training_single_button != null:
+        training_single_button.disabled = (training_challenge_running or
+            training_attack_enabled or training_attack_windup > 0.0)
+
+func _begin_training_strike() -> void:
+    training_attack_level = randi_range(-1, 1) if training_challenge_running or training_height_index == 0 else TRAINING_HEIGHTS[training_height_index]
+    training_attack_windup = training_attack_telegraph()
+    training_attack_label.text = "ЗАМАХ: %s %.1fс" % [
+        CombatRules.attack_level_label(training_attack_level), training_attack_windup]
+    _sync_training_single_button()
+
+func request_training_strike() -> void:
+    if not training_mode or not _combat_input_enabled():
+        return
+    if training_challenge_running or training_attack_enabled or training_attack_windup > 0.0:
+        return
+    if absf(x_left - x_right) >= 150.0:
+        training_attack_label.text = "ПОДОЙДИ БЛИЖЕ"
+        return
+    _begin_training_strike()
 
 func cycle_training_spacing() -> void:
     if not training_mode or not _combat_input_enabled() or training_challenge_running:
@@ -1199,6 +1236,7 @@ func cycle_training_attack_pace() -> void:
     training_pace_button.text = training_pace_caption()
     training_attack_timer = training_attack_interval()
     training_attack_windup = 0.0
+    _sync_training_single_button()
     var settings := ConfigFile.new()
     settings.load("user://settings.cfg")
     settings.set_value("training", "attack_pace", training_attack_pace)
@@ -1215,6 +1253,7 @@ func toggle_training_attacks() -> void:
     training_attack_windup = 0.0
     training_attack_button.text = "МИШЕНЬ АТАКУЕТ: ДА" if training_attack_enabled else "МИШЕНЬ АТАКУЕТ: НЕТ"
     training_attack_label.text = "Тренировка парирования" if training_attack_enabled else ""
+    _sync_training_single_button()
     play_sound("menu")
 
 func toggle_training_challenge() -> void:
@@ -1245,6 +1284,7 @@ func finish_training_challenge(completed: bool) -> void:
     _sync_training_drill_controls()
     training_attack_enabled = false
     training_attack_windup = 0.0
+    _sync_training_single_button()
     training_attack_button.text = "МИШЕНЬ АТАКУЕТ: НЕТ"
     training_challenge_button.text = "ЗАЩИТА 60 С • СТАРТ"
     round_timer_label.text = "∞"
@@ -1320,6 +1360,7 @@ func start_game() -> void:
     training_reset_button.visible = training_mode
     training_spacing_button.visible = training_mode
     training_height_button.visible = training_mode
+    training_single_button.visible = training_mode
     _sync_training_drill_controls()
     training_guard_button.visible = training_mode
     training_attack_button.visible = training_mode
@@ -1498,6 +1539,7 @@ func restart_round() -> void:
     training_target_direction = 1.0
     training_attack_timer = training_attack_interval()
     training_attack_windup = 0.0
+    _sync_training_single_button()
     y_left = 610.0
     velocity_y = 0.0
     player_crouching = false
@@ -2081,11 +2123,12 @@ func _process(delta: float) -> void:
         enemy_motion = training_target_direction
     # Optional sparring drill: the dummy telegraphs low-damage attacks so
     # parry, guard and dash can be practiced without losing a ranked round.
-    if training_mode and training_attack_enabled:
+    if training_mode and (training_attack_enabled or training_attack_windup > 0.0):
         if training_attack_windup > 0.0:
             training_attack_windup = maxf(0.0, training_attack_windup - delta)
             training_attack_label.text = "ЗАМАХ: %s %.1fс" % [CombatRules.attack_level_label(training_attack_level), training_attack_windup]
             if training_attack_windup <= 0.0:
+                _sync_training_single_button()
                 enemy_attack_fx = 0.3
                 training_attack_timer = training_attack_interval()
                 training_attack_label.text = "УДАР МИШЕНИ"
@@ -2122,12 +2165,11 @@ func _process(delta: float) -> void:
                         training_defense_streak, defended)
                     training_best_defense_streak = maxi(
                         training_best_defense_streak, training_defense_streak)
-        else:
+        elif training_attack_enabled:
             training_attack_timer -= delta
             training_attack_label.text = "АТАКА ЧЕРЕЗ: %.1f с" % maxf(0.0, training_attack_timer)
             if training_attack_timer <= 0.0 and absf(x_left - x_right) < 195.0:
-                training_attack_level = randi_range(-1, 1) if training_challenge_running or training_height_index == 0 else TRAINING_HEIGHTS[training_height_index]
-                training_attack_windup = training_attack_telegraph()
+                _begin_training_strike()
     var skill_pressed: bool = _action_held("SKILL") or Input.is_key_pressed(KEY_L) or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_Y))
     var can_skill: bool = skill_pressed and skill_energy >= skill_cost
     if (hit_pressed or can_skill) and player_hitstun <= 0.0 and attack_cooldown <= 0 and block_timer <= 0.0:
