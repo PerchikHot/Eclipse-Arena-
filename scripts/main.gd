@@ -1324,6 +1324,7 @@ func toggle_training_challenge() -> void:
     update_training_range()
     _sync_training_drill_controls()
     training_challenge_remaining = 60.0
+    round_timer_label.text = str(ceili(training_challenge_remaining))
     training_challenge_result = ""
     training_attack_enabled = true
     training_attack_timer = training_attack_interval()
@@ -2032,9 +2033,11 @@ func _process(delta: float) -> void:
     if training_mode:
         if training_challenge_running:
             training_challenge_remaining = maxf(0.0, training_challenge_remaining - delta)
-            round_timer_label.text = str(ceili(training_challenge_remaining))
             if training_challenge_remaining <= 0.0:
                 finish_training_challenge(true)
+            else:
+                var remaining := ceili(training_challenge_remaining)
+                round_timer_label.text = "! %d !" % remaining if remaining <= 3 else str(remaining)
         training_elapsed += delta
         if training_elapsed - training_hud_last >= 0.5:
             training_hud_last = training_elapsed
@@ -2080,8 +2083,6 @@ func _process(delta: float) -> void:
                 outcome = -1
             finish_round(outcome)
             return
-    else:
-        round_timer_label.text = "∞"
     impact_flash = maxf(0.0, impact_flash - delta)
     combo_timer = maxf(0.0, combo_timer - delta)
     block_timer = maxf(0.0, block_timer - delta)
