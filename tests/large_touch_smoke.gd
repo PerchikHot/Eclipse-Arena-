@@ -46,6 +46,7 @@ func rects(game) -> Dictionary:
 func run() -> void:
     var scene := load("res://scenes/Main.tscn") as PackedScene
     var game = begin(scene)
+    await process_frame
     var initial := rects(game)
     open_controls(game)
     var size_button := game.find_child("TouchButtonSize", true, false) as Button
@@ -93,12 +94,22 @@ func run() -> void:
     game.free()
 
     var reopened = begin(scene)
+    await process_frame
     check(reopened.large_touch_buttons and reopened.mirrored_touch,
         "Both options survive a restart")
     open_controls(reopened)
     click(reopened.find_child("TouchButtonSize", true, false) as Button)
     click(reopened.find_child("TouchLayout", true, false) as Button)
-    check(rects(reopened) == initial, "Turning the options off restores the original hitboxes")
+    await process_frame
+    check(not reopened.large_touch_buttons and not reopened.mirrored_touch,
+        "Real controls menu turns off both settings")
+    var restored := rects(reopened)
+    check(restored.size() == initial.size(), "All five standard hitboxes are present")
+    for action in initial:
+        var expected: Rect2 = initial[action]
+        var actual: Rect2 = restored.get(action, Rect2())
+        check(actual.is_equal_approx(expected),
+            "Standard hitbox %s restores %s, got %s" % [action, expected, actual])
     reopened.free()
     for message in failures:
         push_error(message)
