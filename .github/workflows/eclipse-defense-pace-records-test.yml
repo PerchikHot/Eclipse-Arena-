@@ -54,6 +54,15 @@ jobs:
             echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
             echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
           } >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate approved Eclipse Arena launcher icons
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          python tools/build_icons.py
+          python tools/build_icons.py --verify
       - name: Run headless gameplay regression tests
         run: |
           set -euo pipefail
@@ -70,7 +79,8 @@ jobs:
           set -euo pipefail
           mkdir -p build
           APK=build/EclipseArena-Defense-Pace-Records-Test.apk
-          godot --headless --path . --export-debug "Android" "$APK"
+          godot --headless --path . --export-debug "Android" "$APK" 2>&1 | tee build/export.log
+          if grep -E "Error opening file .res://assets/icon" build/export.log; then exit 1; fi
           test -s "$APK"
           unzip -tq "$APK"
           "$ECLIPSE_SDK/build-tools/35.0.0/apksigner" verify --verbose "$APK"
