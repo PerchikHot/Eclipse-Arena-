@@ -7,8 +7,15 @@ const TOUCH_ORIGINS := {
     "BLOCK": Vector2(910, 535), "SKILL": Vector2(1160, 625),
     "DASH": Vector2(750, 540),
 }
+const LARGE_TOUCH_RECTS := {
+    "JUMP": Rect2(1128, 472, 112, 112), "HIT": Rect2(1000, 596, 112, 112),
+    "BLOCK": Rect2(875, 500, 112, 112), "SKILL": Rect2(1150, 600, 112, 112),
+    "DASH": Rect2(738, 515, 126, 80),
+}
 var mirrored_touch := false
+var large_touch_buttons := false
 var touch_layout_button: Button
+var touch_scale_button: Button
 
 var hp_left := 100
 var hp_right := 100
@@ -211,6 +218,7 @@ func _ready() -> void:
     if saved_settings.load("user://settings.cfg") == OK:
         sound_muted = saved_settings.get_value("audio", "muted", false) == true
         mirrored_touch = saved_settings.get_value("controls", "mirror_touch", false) == true
+        large_touch_buttons = saved_settings.get_value("controls", "large_touch_buttons", false) == true
         reduced_effects = saved_settings.get_value("display", "reduced_effects", false) == true
         # Restore the desktop display choice; Android keeps its own layout.
         if not OS.has_feature("mobile"):
@@ -790,17 +798,26 @@ func _build_menu_controls() -> void:
     touch_layout_button = Button.new()
     touch_layout_button.name = "TouchLayout"
     touch_layout_button.position = Vector2(65, 578)
-    touch_layout_button.size = Vector2(410, 78)
-    touch_layout_button.add_theme_font_size_override("font_size", 20)
+    touch_layout_button.size = Vector2(317, 78)
+    touch_layout_button.add_theme_font_size_override("font_size", 17)
     _sync_touch_layout_caption()
     touch_layout_button.pressed.connect(_toggle_touch_layout)
     menu_controls_page.add_child(touch_layout_button)
 
+    touch_scale_button = Button.new()
+    touch_scale_button.name = "TouchButtonSize"
+    touch_scale_button.position = Vector2(395, 578)
+    touch_scale_button.size = Vector2(250, 78)
+    touch_scale_button.add_theme_font_size_override("font_size", 19)
+    _sync_touch_scale_caption()
+    touch_scale_button.pressed.connect(_toggle_touch_scale)
+    menu_controls_page.add_child(touch_scale_button)
+
     effects_button = Button.new()
     effects_button.name = "ReducedEffects"
-    effects_button.position = Vector2(488, 578)
-    effects_button.size = Vector2(384, 78)
-    effects_button.add_theme_font_size_override("font_size", 20)
+    effects_button.position = Vector2(658, 578)
+    effects_button.size = Vector2(283, 78)
+    effects_button.add_theme_font_size_override("font_size", 17)
     effects_button.tooltip_text = "Без вспышек на всей арене и пульсации полос здоровья"
     _sync_effects_caption()
     effects_button.pressed.connect(_toggle_reduced_effects)
@@ -809,8 +826,8 @@ func _build_menu_controls() -> void:
     menu_controls_back = Button.new()
     menu_controls_back.name = "ControlsBack"
     menu_controls_back.text = "НАЗАД В МЕНЮ"
-    menu_controls_back.position = Vector2(885, 578)
-    menu_controls_back.size = Vector2(330, 78)
+    menu_controls_back.position = Vector2(954, 578)
+    menu_controls_back.size = Vector2(261, 78)
     menu_controls_back.add_theme_font_size_override("font_size", 25)
     menu_controls_back.pressed.connect(_close_menu_controls)
     menu_controls_page.add_child(menu_controls_back)
@@ -836,6 +853,22 @@ func _arena_flash_opacity() -> float:
 
 func _critical_outline_opacity() -> float:
     return 0.72 if reduced_effects else 0.55 + 0.35 * sin(animation_clock * 7.0)
+
+func _sync_touch_scale_caption() -> void:
+    touch_scale_button.text = "КНОПКИ: КРУПНЫЕ" if large_touch_buttons else "КНОПКИ: ОБЫЧНЫЕ"
+
+func _toggle_touch_scale() -> void:
+    if not in_menu or not menu_controls_page.visible:
+        return
+    var settings := ConfigFile.new()
+    settings.load("user://settings.cfg")
+    settings.set_value("controls", "large_touch_buttons", not large_touch_buttons)
+    if settings.save("user://settings.cfg") != OK:
+        return
+    large_touch_buttons = not large_touch_buttons
+    _sync_touch_scale_caption()
+    _layout_touch_controls()
+    play_sound("menu")
 
 func _sync_touch_layout_caption() -> void:
     touch_layout_button.text = "СЕНСОР: ДЖОЙСТИК СПРАВА" if mirrored_touch else "СЕНСОР: ДЖОЙСТИК СЛЕВА"
@@ -1434,6 +1467,17 @@ func _touch_origin(action: String, width: float) -> Vector2:
         origin.x = TOUCH_LAYOUT_WIDTH - origin.x - width
     return origin
 
+func _large_touch_rect(action: String, viewport: Vector2) -> Rect2:
+    var design: Rect2 = LARGE_TOUCH_RECTS[action]
+    var factor := clampf(minf(viewport.x / TOUCH_LAYOUT_WIDTH, viewport.y / 720.0), 0.01, 1.0)
+    var position := Vector2(
+        viewport.x - (TOUCH_LAYOUT_WIDTH - design.position.x) * factor,
+        viewport.y - (720.0 - design.position.y) * factor)
+    var size := design.size * factor
+    if mirrored_touch:
+        position.x = viewport.x - position.x - size.x
+    return Rect2(position, size)
+
 func _layout_touch_controls() -> void:
     var viewport_size := get_viewport_rect().size
     joystick_center = CombatRules.joystick_center_for_viewport(viewport_size)
@@ -1441,9 +1485,21 @@ func _layout_touch_controls() -> void:
         joystick_center.x = viewport_size.x - joystick_center.x
     for action in controls:
         var button: Button = controls[action]
-        button.position = _touch_origin(action, button.size.x)
+        if large_touch_buttons:
+            var hitbox := _large_touch_rect(action, viewport_size)
+            button.size = hitbox.size
+            button.position = hitbox.position
+        else:
+            button.size = Vector2(92, 92)
+            button.position = _touch_origin(action, button.size.x)
     if dash_button != null:
-        dash_button.position = _touch_origin("DASH", dash_button.size.x)
+        if large_touch_buttons:
+            var hitbox := _large_touch_rect("DASH", viewport_size)
+            dash_button.size = hitbox.size
+            dash_button.position = hitbox.position
+        else:
+            dash_button.size = Vector2(115, 68)
+            dash_button.position = _touch_origin("DASH", dash_button.size.x)
     # Release active inputs before different controls occupy their old positions.
     _clear_combat_input()
     queue_redraw()
