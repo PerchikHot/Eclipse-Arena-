@@ -234,6 +234,7 @@ func _ready() -> void:
         var stored_costume = saved_settings.get_value("selection", "costume", 0)
         if typeof(stored_fighter) == TYPE_INT:
             selection_choice = clampi(stored_fighter, 0, fighter_names.size() - 1)
+            selected_fighter = selection_choice
         if typeof(stored_costume) == TYPE_INT:
             selected_costume = clampi(stored_costume, 0, costume_names.size() - 1)
         var stored_opponent = saved_settings.get_value("selection", "opponent", -1)
@@ -975,7 +976,9 @@ func save_selection_preferences() -> void:
     # Keep audio and any future settings intact when saving fighter choices.
     var settings := ConfigFile.new()
     settings.load("user://settings.cfg")
-    settings.set_value("selection", "fighter", selection_choice)
+    # Costume and opponent can be saved while browsing another fighter.
+    # Only "В БОЙ" changes the fighter to restore on the next startup.
+    settings.set_value("selection", "fighter", selected_fighter)
     settings.set_value("selection", "costume", selected_costume)
     settings.set_value("selection", "opponent", selected_opponent)
     settings.save("user://settings.cfg")
