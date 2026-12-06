@@ -1,0 +1,169 @@
+name: Eclipse Arena settings preservation preview
+on:
+  push:
+    branches:
+      - 'dot/eclipse-settings-preservation-dec06'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eclipse-settings-preservation-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: github.ref == 'refs/heads/dot/eclipse-settings-preservation-dec06'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot 4.3 and Android template
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          wget -q "$BASE/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          sudo install Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          wget -q "$BASE/Godot_v4.3-stable_export_templates.tpz"
+          unzip -j -q Godot_v4.3-stable_export_templates.tpz 'templates/android_debug.apk' -d "$HOME/.local/share/godot/export_templates/4.3.stable"
+      - name: Prepare Android SDK and isolated test package
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          echo "ECLIPSE_SDK=$SDK" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.3.tres"
+          sed -i 's|^package/unique_name=.*|package/unique_name="org.eclipsearena.settingspreservationtest"|; s|^package/name=.*|package/name="Eclipse Arena Settings Preservation Test"|' export_presets.cfg
+          keytool -genkeypair -noprompt -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -keystore "$RUNNER_TEMP/eclipse-large-touch-test.keystore" -storepass android -keypass android -dname "CN=Eclipse Arena Settings Preservation Test"
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/eclipse-large-touch-test.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate approved Eclipse Arena launcher icons
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          python tools/build_icons.py
+          python tools/build_icons.py --verify
+      - name: Run headless gameplay regression tests
+        run: |
+          set -euo pipefail
+          godot --headless --path . --editor --quit
+          timeout 90s godot --headless --path . --script res://tests/combat_rules_smoke.gd
+          timeout 90s godot --headless --path . --script res://tests/main_scene_smoke.gd
+          timeout 90s godot --headless --path . --script res://tests/menu_controls_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/eclipse-touch-test-data" timeout 90s godot --headless --path . --script res://tests/mirrored_touch_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/eclipse-effects-test-data" timeout 90s godot --headless --path . --script res://tests/reduced_effects_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/eclipse-single-strike-test-data" timeout 90s godot --headless --path . --script res://tests/single_training_strike_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/eclipse-defense-pace-test-data" timeout 90s godot --headless --path . --script res://tests/defense_pace_records_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/eclipse-large-touch-test-data" timeout 90s godot --headless --path . --script res://tests/large_touch_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/eclipse-settings-preservation" timeout 90s godot --headless --path . --script res://tests/settings_preservation_smoke.gd -- synthetic-settings-only
+          for phase in commit reopen defaults; do
+            XDG_DATA_HOME="$RUNNER_TEMP/eclipse-confirmed-fighter" timeout 90s godot --headless --path . --script res://tests/confirmed_fighter_restart.gd -- "$phase"
+          done
+      - name: Export and inspect test APK
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          APK=build/EclipseArena-Settings-Preservation-Test.apk
+          godot --headless --path . --export-debug "Android" "$APK" 2>&1 | tee build/export.log
+          if grep -E "Error opening file .res://assets/icon" build/export.log; then exit 1; fi
+          test -s "$APK"
+          unzip -tq "$APK"
+          "$ECLIPSE_SDK/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ECLIPSE_SDK/build-tools/35.0.0/aapt" dump badging "$APK" > build/EclipseArena-Settings-Preservation-Test.badging
+          grep "^package: name='org.eclipsearena.settingspreservationtest'" build/EclipseArena-Settings-Preservation-Test.badging
+          grep "^application-label:'Eclipse Arena Settings Preservation Test'" build/EclipseArena-Settings-Preservation-Test.badging
+          grep '^native-code:' build/EclipseArena-Settings-Preservation-Test.badging
+          sha256sum "$APK" | tee build/EclipseArena-Settings-Preservation-Test.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EclipseArena-Settings-Preservation-Test
+          path: |
+            build/EclipseArena-Settings-Preservation-Test.apk
+            build/EclipseArena-Settings-Preservation-Test.sha256
+          if-no-files-found: error
+          retention-days: 14
+  windows:
+    if: github.ref == 'refs/heads/dot/eclipse-settings-preservation-dec06'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download Godot 4.3 and isolate test settings
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $base = "https://github.com/godotengine/godot/releases/download/4.3-stable"
+          Invoke-WebRequest "$base/Godot_v4.3-stable_win64.exe.zip" -OutFile "$env:RUNNER_TEMP/godot.zip"
+          Expand-Archive "$env:RUNNER_TEMP/godot.zip" "$env:RUNNER_TEMP/godot"
+          Invoke-WebRequest "$base/Godot_v4.3-stable_export_templates.tpz" -OutFile "$env:RUNNER_TEMP/templates.zip"
+          $templateDir = "$env:APPDATA/Godot/export_templates/4.3.stable"
+          New-Item -ItemType Directory -Path $templateDir -Force | Out-Null
+          tar -xf "$env:RUNNER_TEMP/templates.zip" -C $templateDir --strip-components 1 templates/windows_debug_x86_64.exe
+          if ($LASTEXITCODE -ne 0) { throw "Windows template missing" }
+          (Get-Content -Raw -Encoding UTF8 project.godot).Replace('config/name="Eclipse Arena"', 'config/name="Eclipse Arena Settings Preservation Test"') | Set-Content -Encoding utf8 project.godot
+          "GODOT_CONSOLE=$env:RUNNER_TEMP/godot/Godot_v4.3-stable_win64_console.exe" >> $env:GITHUB_ENV
+      - name: Generate icons and run three cold Windows processes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install Pillow==11.3.0
+          if ($LASTEXITCODE -ne 0) { throw "Pillow failed" }
+          python tools/build_icons.py
+          if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
+          python tools/build_icons.py --verify
+          if ($LASTEXITCODE -ne 0) { throw "Icon validation failed" }
+          & $env:GODOT_CONSOLE --headless --path . --editor --quit
+          if ($LASTEXITCODE -ne 0) { throw "Godot import failed" }
+          foreach ($phase in @("commit", "reopen", "defaults")) {
+            & $env:GODOT_CONSOLE --headless --path . --script res://tests/confirmed_fighter_restart.gd -- $phase
+            if ($LASTEXITCODE -ne 0) { throw "Windows cold phase failed: $phase" }
+          }
+          & $env:GODOT_CONSOLE --headless --path . --script res://tests/settings_preservation_smoke.gd -- synthetic-settings-only
+          if ($LASTEXITCODE -ne 0) { throw "Settings preservation failed" }
+      - name: Export Windows EXE and verify startup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Path build -Force | Out-Null
+          $path = "build/EclipseArena-Settings-Preservation-Test.exe"
+          & $env:GODOT_CONSOLE --headless --path . --export-debug "Windows Desktop" $path
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $path)) { throw "Windows export failed" }
+          $exe = (Resolve-Path -LiteralPath $path).Path
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ([BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $pe+4) -ne 0x8664) { throw "Expected x64 Windows PE" }
+          $p = Start-Process -FilePath $exe -ArgumentList @("--headless", "--quit-after", "10") -WindowStyle Hidden -PassThru
+          if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id; throw "Windows EXE startup timed out" }
+          if ($p.ExitCode -ne 0) { throw "Windows EXE startup failed" }
+          Get-FileHash -Algorithm SHA256 -LiteralPath $exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EclipseArena-Settings-Preservation-Windows-Test
+          path: build/EclipseArena-Settings-Preservation-Test.exe
+          if-no-files-found: error
+          retention-days: 14

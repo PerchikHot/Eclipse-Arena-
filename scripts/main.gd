@@ -836,6 +836,14 @@ func _build_menu_controls() -> void:
     menu_controls_back.pressed.connect(_close_menu_controls)
     menu_controls_page.add_child(menu_controls_back)
 
+# ConfigFile can retain a partial result on parse failure. Never save that
+# partial file over the original; a missing file is the normal first run.
+func _save_settings_if_readable(settings: ConfigFile, read_error: Error) -> Error:
+    if read_error != OK and read_error != ERR_FILE_NOT_FOUND:
+        push_warning("Profile settings could not be read. The existing file was not overwritten.")
+        return read_error
+    return settings.save("user://settings.cfg")
+
 func _sync_effects_caption() -> void:
     effects_button.text = "ЭФФЕКТЫ: СПОКОЙНЫЕ" if reduced_effects else "ЭФФЕКТЫ: ОБЫЧНЫЕ"
 
@@ -843,9 +851,9 @@ func _toggle_reduced_effects() -> void:
     if not in_menu or not menu_controls_page.visible:
         return
     var settings := ConfigFile.new()
-    settings.load("user://settings.cfg")
+    var settings_read_error := settings.load("user://settings.cfg")
     settings.set_value("display", "reduced_effects", not reduced_effects)
-    if settings.save("user://settings.cfg") != OK:
+    if _save_settings_if_readable(settings, settings_read_error) != OK:
         return
     reduced_effects = not reduced_effects
     _sync_effects_caption()
@@ -865,9 +873,9 @@ func _toggle_touch_scale() -> void:
     if not in_menu or not menu_controls_page.visible:
         return
     var settings := ConfigFile.new()
-    settings.load("user://settings.cfg")
+    var settings_read_error := settings.load("user://settings.cfg")
     settings.set_value("controls", "large_touch_buttons", not large_touch_buttons)
-    if settings.save("user://settings.cfg") != OK:
+    if _save_settings_if_readable(settings, settings_read_error) != OK:
         return
     large_touch_buttons = not large_touch_buttons
     _sync_touch_scale_caption()
@@ -881,9 +889,9 @@ func _toggle_touch_layout() -> void:
     if not in_menu or not menu_controls_page.visible:
         return
     var settings := ConfigFile.new()
-    settings.load("user://settings.cfg")
+    var settings_read_error := settings.load("user://settings.cfg")
     settings.set_value("controls", "mirror_touch", not mirrored_touch)
-    if settings.save("user://settings.cfg") != OK:
+    if _save_settings_if_readable(settings, settings_read_error) != OK:
         return
     mirrored_touch = not mirrored_touch
     _sync_touch_layout_caption()
@@ -975,13 +983,13 @@ func preview_fighter(index: int) -> void:
 func save_selection_preferences() -> void:
     # Keep audio and any future settings intact when saving fighter choices.
     var settings := ConfigFile.new()
-    settings.load("user://settings.cfg")
+    var settings_read_error := settings.load("user://settings.cfg")
     # Costume and opponent can be saved while browsing another fighter.
     # Only "В БОЙ" changes the fighter to restore on the next startup.
     settings.set_value("selection", "fighter", selected_fighter)
     settings.set_value("selection", "costume", selected_costume)
     settings.set_value("selection", "opponent", selected_opponent)
-    settings.save("user://settings.cfg")
+    _save_settings_if_readable(settings, settings_read_error)
 
 # Match length is a local preference; changing it affects the next round only.
 func cycle_round_duration() -> void:
@@ -990,9 +998,9 @@ func cycle_round_duration() -> void:
     round_duration = float(durations[(index + 1) % durations.size()])
     duration_button.text = "ТАЙМЕР РАУНДА: %d СЕК" % int(round_duration)
     var settings := ConfigFile.new()
-    settings.load("user://settings.cfg")
+    var settings_read_error := settings.load("user://settings.cfg")
     settings.set_value("match", "duration", int(round_duration))
-    settings.save("user://settings.cfg")
+    _save_settings_if_readable(settings, settings_read_error)
     play_sound("menu")
 
 # A full gameplay setting: opponent movement, decisions and attack recovery
@@ -1001,18 +1009,18 @@ func cycle_ai_difficulty() -> void:
     ai_difficulty = (ai_difficulty + 1) % 3
     difficulty_button.text = "СЛОЖНОСТЬ ИИ: " + ["НОВИЧОК", "СТАНДАРТ", "МАСТЕР"][ai_difficulty]
     var settings := ConfigFile.new()
-    settings.load("user://settings.cfg")
+    var settings_read_error := settings.load("user://settings.cfg")
     settings.set_value("match", "ai_difficulty", ai_difficulty)
-    settings.save("user://settings.cfg")
+    _save_settings_if_readable(settings, settings_read_error)
     play_sound("menu")
 
 func cycle_match_target() -> void:
     match_target_wins = 0 if match_target_wins == 2 else 2
     match_button.text = "МАТЧ: ДО 2 ПОБЕД" if match_target_wins == 2 else "МАТЧ: БЕЗ ЛИМИТА"
     var settings := ConfigFile.new()
-    settings.load("user://settings.cfg")
+    var settings_read_error := settings.load("user://settings.cfg")
     settings.set_value("match", "target_wins", match_target_wins)
-    settings.save("user://settings.cfg")
+    _save_settings_if_readable(settings, settings_read_error)
     play_sound("menu")
 
 func cycle_costume() -> void:
@@ -1086,9 +1094,9 @@ func toggle_sound() -> void:
     sound_button.text = ("ЗВУК: ВЫКЛ" if sound_muted else "ЗВУК: ВКЛ") + ("  •  M" if not OS.has_feature("mobile") else "")
     # Preserve unrelated settings and avoid resetting the user's preference.
     var saved_settings := ConfigFile.new()
-    saved_settings.load("user://settings.cfg")
+    var settings_read_error := saved_settings.load("user://settings.cfg")
     saved_settings.set_value("audio", "muted", sound_muted)
-    saved_settings.save("user://settings.cfg")
+    _save_settings_if_readable(saved_settings, settings_read_error)
     if sound_muted:
         for player in audio_players:
             player.stop()
@@ -1296,9 +1304,9 @@ func cycle_training_attack_pace() -> void:
     training_attack_windup = 0.0
     _sync_training_single_button()
     var settings := ConfigFile.new()
-    settings.load("user://settings.cfg")
+    var settings_read_error := settings.load("user://settings.cfg")
     settings.set_value("training", "attack_pace", training_attack_pace)
-    settings.save("user://settings.cfg")
+    _save_settings_if_readable(settings, settings_read_error)
     play_sound("menu")
 
 func toggle_training_attacks() -> void:
@@ -1361,12 +1369,12 @@ func finish_training_challenge(completed: bool) -> void:
         training_challenge_best_streak = maxi(
             training_challenge_best_streak, training_best_defense_streak)
         var settings := ConfigFile.new()
-        settings.load("user://settings.cfg")
+        var settings_read_error := settings.load("user://settings.cfg")
         settings.set_value("training", "best_defense_60s", training_challenge_best)
         settings.set_value("training", "best_defense_streak", training_challenge_best_streak)
         settings.set_value("training", "defense_60s_pace_%d" % pace, training_pace_bests[pace])
         settings.set_value("training", "defense_streak_pace_%d" % pace, training_pace_streaks[pace])
-        settings.save("user://settings.cfg")
+        _save_settings_if_readable(settings, settings_read_error)
     var rank := CombatRules.defense_challenge_grade(
         successful_parries, training_dodges, training_attack_attempts)
     var result_title := "ПРЕРВАНО" if not completed else (
@@ -1776,12 +1784,12 @@ func finish_round(outcome: int) -> void:
         career_record.x, career_record.y, career_record.z,
         CombatRules.career_win_rate(career_record)]
     var record_settings := ConfigFile.new()
-    record_settings.load("user://settings.cfg")
+    var settings_read_error := record_settings.load("user://settings.cfg")
     record_settings.set_value("records", "best_combo", personal_best_combo)
     record_settings.set_value("records", "career_wins", career_record.x)
     record_settings.set_value("records", "career_losses", career_record.y)
     record_settings.set_value("records", "career_draws", career_record.z)
-    record_settings.save("user://settings.cfg")
+    _save_settings_if_readable(record_settings, settings_read_error)
     score_label.text = "ИГРОК %d : %d ПРОТИВНИК  •  НИЧЬИХ: %d" % [player_wins, enemy_wins, draws]
     match_finished = match_target_wins > 0 and (player_wins >= match_target_wins or enemy_wins >= match_target_wins)
     if match_finished:
@@ -1845,9 +1853,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
         DisplayServer.window_set_mode(next_mode)
         # Save only the display setting, preserving audio and fighter choices.
         var display_settings := ConfigFile.new()
-        display_settings.load("user://settings.cfg")
+        var settings_read_error := display_settings.load("user://settings.cfg")
         display_settings.set_value("display", "fullscreen", next_mode == DisplayServer.WINDOW_MODE_FULLSCREEN)
-        display_settings.save("user://settings.cfg")
+        _save_settings_if_readable(display_settings, settings_read_error)
         get_viewport().set_input_as_handled()
         return
     # F3 keeps the optional desktop FPS counter across restarts.
@@ -1856,9 +1864,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
         fps_label.visible = fps_enabled
         fps_elapsed = 1.0
         var fps_settings := ConfigFile.new()
-        fps_settings.load("user://settings.cfg")
+        var settings_read_error := fps_settings.load("user://settings.cfg")
         fps_settings.set_value("display", "show_fps", fps_enabled)
-        fps_settings.save("user://settings.cfg")
+        _save_settings_if_readable(fps_settings, settings_read_error)
         get_viewport().set_input_as_handled()
         return
     # Audio can be toggled even during combat or character selection.
