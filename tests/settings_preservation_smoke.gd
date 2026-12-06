@@ -15,6 +15,11 @@ func run() -> void:
     if OS.get_cmdline_user_args() != PackedStringArray(["synthetic-settings-only"]):
         quit(2)
         return
+    var path_marker := OS.get_user_data_dir().to_lower().replace(" ", "-")
+    if not path_marker.contains("eclipse-settings-preservation") and not path_marker.contains("eclipse-arena-settings-preservation-test"):
+        push_error("Refusing to mutate a non-test settings profile")
+        quit(2)
+        return
     var scene := load("res://scenes/Main.tscn") as PackedScene
     var game = scene.instantiate()
     root.add_child(game)
