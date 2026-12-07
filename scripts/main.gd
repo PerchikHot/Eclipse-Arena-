@@ -1832,7 +1832,29 @@ func make_rig() -> Dictionary:
 # Releasing focus must also release held touch/attack inputs. Otherwise
 # returning from Android notifications or desktop Alt-Tab can resume a
 # stuck movement, block or attack without a fresh press.
+# Native Android Back is separate from the desktop Escape shortcuts.
+func _handle_system_back() -> void:
+    if menu_layer == null:
+        return
+    if menu_controls_page.visible:
+        _close_menu_controls()
+    elif selection_layer.visible:
+        show_menu()
+    elif controls_help_label.visible:
+        toggle_controls_help()
+    elif not in_menu and not round_over:
+        if not manual_paused:
+            toggle_pause()
+        # A repeated gesture must not unpause or abandon the active bout.
+    elif not in_menu:
+        show_menu()
+    elif menu_layer.visible:
+        get_tree().quit()
+
 func _notification(what: int) -> void:
+    if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+        _handle_system_back()
+        return
     if what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
         has_game_focus = true
     if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
