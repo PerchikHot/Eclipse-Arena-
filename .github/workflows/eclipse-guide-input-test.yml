@@ -1,0 +1,75 @@
+name: Eclipse Arena controls guide preview
+on:
+  push:
+    branches:
+      - 'dot/eclipse-help-input-dec07'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-preview:
+    if: github.ref == 'refs/heads/dot/eclipse-help-input-dec07'
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Godot and Windows export template
+        run: |
+          set -euo pipefail
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          wget -q "$BASE/Godot_v4.3-stable_linux.x86_64.zip"
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          sudo install Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          wget -q "$BASE/Godot_v4.3-stable_export_templates.tpz"
+          TEMPLATES="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$TEMPLATES"
+          unzip -j -q Godot_v4.3-stable_export_templates.tpz templates/windows_debug_x86_64.exe -d "$TEMPLATES"
+          python -m pip install Pillow==11.3.0
+          python tools/build_icons.py
+          python tools/build_icons.py --verify
+          godot --headless --path . --editor --quit
+      - name: Reproduce the keyboard leak on the previous Godot scene
+        run: |
+          set -euo pipefail
+          cp scripts/main.gd "$RUNNER_TEMP/eclipsenew.gd"
+          trap 'cp "$RUNNER_TEMP/eclipsenew.gd" scripts/main.gd' EXIT
+          git show c06a7e3f999b03c40d14f2cc9479ab8017d6ff13:scripts/main.gd > scripts/main.gd
+          set +e
+          XDG_DATA_HOME="$RUNNER_TEMP/guide-old" timeout 90s godot --headless --path . --script res://tests/combat_guide_input_smoke.gd > "$RUNNER_TEMP/eclipseold.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/eclipseold.log"
+          test "$status" -eq 1
+          grep -F HELP_DASH_INPUT_LEAK "$RUNNER_TEMP/eclipseold.log"
+      - name: Verify controls isolation and existing combat flows
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME="$RUNNER_TEMP/guide-new" timeout 90s godot --headless --path . --script res://tests/combat_guide_input_smoke.gd | tee "$RUNNER_TEMP/elipsenew.log"
+          grep -F ECLIPSE_GUIDE_INPUT_ISOLATION_OK "$RUNNER_TEMP/elipsenew.log"
+          for test in combat_rules_smoke main_scene_smoke menu_controls_smoke mirrored_touch_smoke reduced_effects_smoke single_training_strike_smoke defense_pace_records_smoke large_touch_smoke native_back_smoke; do
+            XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 90s godot --headless --path . --script "res://tests/$test.gd"
+          done
+      - name: Export and verify test Windows executable
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          EXE=build/EclipseArena-Guide-Input-Test.exe
+          godot --headless --path . --export-debug "Windows Desktop" "$EXE" | tee "$RUNNER_TEMP/eclipsewin.log"
+          test -s "$EXE"
+          file "$EXE" | grep 'PE32+.*x86-64'
+          if grep -E 'Failed to export|Error opening file' "$RUNNER_TEMP/eclipsewin.log"; then exit 1; fi
+          (cd build; sha256sum "$(basename "$EXE")" | tee SHA256SUMS.txt; sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EclipseArena-Guide-Input-Test-Windows
+          path: |
+            build/EclipseArena-Guide-Input-Test.exe
+            build/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
