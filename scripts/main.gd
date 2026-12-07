@@ -1134,7 +1134,7 @@ func sync_pause_overlay() -> void:
         pause_overlay.visible = false
 
 func toggle_pause() -> void:
-    if in_menu or round_over:
+    if in_menu or round_over or controls_help_label.visible or not has_game_focus:
         return
     manual_paused = not manual_paused
     sync_pause_overlay()
@@ -1902,9 +1902,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
         return
     # Escape closes the help overlay first, instead of accidentally
     # abandoning the match while the player is reading controls.
-    if event.keycode == KEY_ESCAPE and controls_help_label.visible:
-        toggle_controls_help()
+    if controls_help_label.visible:
+        if event.keycode == KEY_ESCAPE:
+            toggle_controls_help()
         get_viewport().set_input_as_handled()
+        return
+    if not has_game_focus:
         return
     # The selection screen is a menu too, but Escape should go back.
     if event.keycode == KEY_ESCAPE and selection_layer.visible:
