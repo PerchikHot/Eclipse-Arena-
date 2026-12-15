@@ -41,6 +41,21 @@ func run() -> void:
     key(game, KEY_SHIFT)
     if not require(not game.dash_queued, "HELP_DASH_INPUT_LEAK"):
         return
+    game.training_pace_button.pressed.emit()
+    if not require(game.training_attack_pace == pace, "HELP_TRAINING_BUTTON_LEAK"):
+        return
+    var moving: bool = game.training_target_moves
+    var attacking: bool = game.training_attack_enabled
+    game.damage_dealt = 37
+    game.training_target_button.pressed.emit()
+    game.training_guard_button.pressed.emit()
+    game.training_attack_button.pressed.emit()
+    game.training_challenge_button.pressed.emit()
+    game.training_reset_button.pressed.emit()
+    if not require(game.training_target_moves == moving and game.training_target_guarding == guarding and
+            game.training_attack_enabled == attacking and not game.training_challenge_running and game.damage_dealt == 37,
+            "Guide let a training button change the active drill"):
+        return
     key(game, KEY_G)
     key(game, KEY_B)
     key(game, KEY_P)
@@ -53,6 +68,9 @@ func run() -> void:
         return
     key(game, KEY_ESCAPE)
     if not require(not game.controls_help_label.visible and not game.in_menu, "Escape did not restore the fight"):
+        return
+    game.training_pace_button.pressed.emit()
+    if not require(game.training_attack_pace != pace, "Fresh training button was blocked"):
         return
     key(game, KEY_SHIFT)
     if not require(game.dash_queued, "Fresh combat shortcut was blocked"):

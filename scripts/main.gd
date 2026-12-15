@@ -1272,7 +1272,7 @@ func update_training_range() -> void:
         Color("#ffd17a") if special_hit else Color("#ff8b9e"))
 
 func toggle_training_guard() -> void:
-    if not training_mode or in_menu or round_over or manual_paused:
+    if not training_mode or not _combat_input_enabled():
         return
     training_target_guarding = not training_target_guarding
     training_guard_button.text = "ЩИТ МИШЕНИ: ВКЛ" if training_target_guarding else "ЩИТ МИШЕНИ: ВЫКЛ"
@@ -1291,7 +1291,7 @@ func _training_pace_record_caption(pace: int) -> String:
     return "%s • РЕКОРД %d" % [TRAINING_PACE_NAMES[pace], training_pace_bests[pace]]
 
 func cycle_training_attack_pace() -> void:
-    if not training_mode or in_menu or round_over or manual_paused:
+    if not training_mode or not _combat_input_enabled():
         return
     if training_challenge_running:
         return
@@ -1310,7 +1310,7 @@ func cycle_training_attack_pace() -> void:
     play_sound("menu")
 
 func toggle_training_attacks() -> void:
-    if not training_mode or in_menu or round_over or manual_paused:
+    if not training_mode or not _combat_input_enabled():
         return
     if training_challenge_running:
         return # Keep the 60-second drill's attack pattern fixed.
@@ -1323,7 +1323,7 @@ func toggle_training_attacks() -> void:
     play_sound("menu")
 
 func toggle_training_challenge() -> void:
-    if not training_mode or in_menu or round_over or manual_paused:
+    if not training_mode or not _combat_input_enabled():
         return
     if training_challenge_running:
         finish_training_challenge(false)
@@ -1386,7 +1386,7 @@ func finish_training_challenge(completed: bool) -> void:
     play_sound("victory" if completed else "menu")
 
 func toggle_training_target() -> void:
-    if not training_mode or in_menu or round_over or manual_paused:
+    if not training_mode or not _combat_input_enabled():
         return
     # Cycle stationary -> slow -> fast -> stationary for a repeatable
     # spacing drill on keyboard and touch devices.
@@ -1403,7 +1403,7 @@ func toggle_training_target() -> void:
 # Reset the entire training drill without changing the chosen fighter or
 # accidentally modifying ranked combo records.
 func reset_training_session() -> void:
-    if not training_mode or in_menu or manual_paused or round_over:
+    if not training_mode or not _combat_input_enabled():
         return
     training_knockouts = 0
     training_guarded_hits = 0
