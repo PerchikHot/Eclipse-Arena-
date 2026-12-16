@@ -1244,9 +1244,9 @@ func cycle_training_height() -> void:
     if not training_mode or not _combat_input_enabled() or training_challenge_running:
         return
     training_height_index = (training_height_index + 1) % TRAINING_HEIGHTS.size()
-    # Do not change the height of an already telegraphed hit.
-    training_attack_windup = 0.0
-    training_attack_timer = training_attack_interval()
+    # A new height applies to the next strike, not the current windup.
+    if training_attack_windup <= 0.0:
+        training_attack_timer = training_attack_interval()
     _sync_training_drill_controls()
     play_sound("menu")
 
