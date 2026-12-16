@@ -1205,6 +1205,7 @@ func _sync_training_drill_controls() -> void:
     training_spacing_button.text = "СТАРТ ПРИ СБРОСЕ: " + ["ВДАЛИ", "ВБЛИЗИ", "СРЕДНИЙ"][training_spacing_index]
     var height := "СЛУЧАЙНЫЙ" if training_height_index == 0 else CombatRules.attack_level_label(TRAINING_HEIGHTS[training_height_index])
     training_height_button.text = "УДАР МИШЕНИ: " + height
+    training_reset_button.disabled = training_challenge_running
     training_spacing_button.disabled = training_challenge_running
     training_height_button.disabled = training_challenge_running
     training_target_button.disabled = training_challenge_running
@@ -1407,7 +1408,7 @@ func toggle_training_target() -> void:
 # Reset the entire training drill without changing the chosen fighter or
 # accidentally modifying ranked combo records.
 func reset_training_session() -> void:
-    if not training_mode or not _combat_input_enabled():
+    if not training_mode or not _combat_input_enabled() or training_challenge_running:
         return
     training_knockouts = 0
     training_guarded_hits = 0
