@@ -1,0 +1,35 @@
+name: Defense drill reset regression
+on:
+  push:
+    branches: ['dot/eclipse-drill-reset-dec17']
+permissions:
+  contents: read
+jobs:
+  headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d "$RUNNER_TEMP"
+          G="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          "$G" --headless --path . --editor --quit
+          cp scripts/main.gd "$RUNNER_TEMP/current.gd"
+          trap 'cp "$RUNNER_TEMP/current.gd" scripts/main.gd' EXIT
+          git show f95b985aa60bb448139b63b9286efd93618d410e:scripts/main.gd > scripts/main.gd
+          set +e
+          XDG_DATA_HOME="$RUNNER_TEMP/old" timeout 60s "$G" --headless --path . --script res://tests/drill_reset_smoke.gd > "$RUNNER_TEMP/old.log" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/old.log"
+          test "$code" -eq 1
+          grep -F DRILL_RESET_LEAK "$RUNNER_TEMP/old.log"
+          cp "$RUNNER_TEMP/current.gd" scripts/main.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/new" timeout 60s "$G" --headless --path . --script res://tests/drill_reset_smoke.gd | tee "$RUNNER_TEMP/new.log"
+          grep -F DRILL_RESET_GUARD_OK "$RUNNER_TEMP/new.log"
+          XDG_DATA_HOME="$RUNNER_TEMP/regression" timeout 60s "$G" --headless --path . --script res://tests/defense_pace_records_smoke.gd
