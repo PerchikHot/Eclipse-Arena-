@@ -1207,6 +1207,7 @@ func _sync_training_drill_controls() -> void:
     training_height_button.text = "УДАР МИШЕНИ: " + height
     training_spacing_button.disabled = training_challenge_running
     training_height_button.disabled = training_challenge_running
+    training_target_button.disabled = training_challenge_running
     if training_pace_button != null:
         training_pace_button.disabled = training_challenge_running
     _sync_training_single_button()
@@ -1387,7 +1388,7 @@ func finish_training_challenge(completed: bool) -> void:
     play_sound("victory" if completed else "menu")
 
 func toggle_training_target() -> void:
-    if not training_mode or not _combat_input_enabled():
+    if not training_mode or not _combat_input_enabled() or training_challenge_running:
         return
     # Cycle stationary -> slow -> fast -> stationary for a repeatable
     # spacing drill on keyboard and touch devices.
