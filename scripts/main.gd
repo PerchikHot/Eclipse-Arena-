@@ -1298,10 +1298,11 @@ func cycle_training_attack_pace() -> void:
     training_attack_pace = (training_attack_pace + 1) % 3
     training_pace_button.text = training_pace_caption()
     training_challenge_result = ""
-    if not training_attack_enabled:
+    if training_attack_windup <= 0.0 and not training_attack_enabled:
         training_attack_label.text = _training_pace_record_caption(training_attack_pace)
-    training_attack_timer = training_attack_interval()
-    training_attack_windup = 0.0
+    # Preserve the already-announced strike; the new pace applies next.
+    if training_attack_windup <= 0.0:
+        training_attack_timer = training_attack_interval()
     _sync_training_single_button()
     var settings := ConfigFile.new()
     var settings_read_error := settings.load("user://settings.cfg")
