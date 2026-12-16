@@ -1208,6 +1208,8 @@ func _sync_training_drill_controls() -> void:
     training_spacing_button.disabled = training_challenge_running
     training_height_button.disabled = training_challenge_running
     training_target_button.disabled = training_challenge_running
+    if training_guard_button != null:
+        training_guard_button.disabled = training_challenge_running
     if training_pace_button != null:
         training_pace_button.disabled = training_challenge_running
     _sync_training_single_button()
@@ -1273,7 +1275,7 @@ func update_training_range() -> void:
         Color("#ffd17a") if special_hit else Color("#ff8b9e"))
 
 func toggle_training_guard() -> void:
-    if not training_mode or not _combat_input_enabled():
+    if not training_mode or not _combat_input_enabled() or training_challenge_running:
         return
     training_target_guarding = not training_target_guarding
     training_guard_button.text = "ЩИТ МИШЕНИ: ВКЛ" if training_target_guarding else "ЩИТ МИШЕНИ: ВЫКЛ"
