@@ -1205,8 +1205,6 @@ func _sync_training_drill_controls() -> void:
     training_spacing_button.text = "СТАРТ ПРИ СБРОСЕ: " + ["ВДАЛИ", "ВБЛИЗИ", "СРЕДНИЙ"][training_spacing_index]
     var height := "СЛУЧАЙНЫЙ" if training_height_index == 0 else CombatRules.attack_level_label(TRAINING_HEIGHTS[training_height_index])
     training_height_button.text = "УДАР МИШЕНИ: " + height
-    if training_attack_button != null:
-        training_attack_button.disabled = training_challenge_running
     training_reset_button.disabled = training_challenge_running
     training_spacing_button.disabled = training_challenge_running
     training_height_button.disabled = training_challenge_running
@@ -1218,6 +1216,9 @@ func _sync_training_drill_controls() -> void:
     _sync_training_single_button()
 
 func _sync_training_single_button() -> void:
+    if training_attack_button != null:
+        training_attack_button.disabled = training_challenge_running or _manual_training_windup()
+
     if training_single_button != null:
         training_single_button.disabled = (training_challenge_running or
             training_attack_enabled or training_attack_windup > 0.0)
@@ -1316,11 +1317,16 @@ func cycle_training_attack_pace() -> void:
     _save_settings_if_readable(settings, settings_read_error)
     play_sound("menu")
 
+func _manual_training_windup() -> bool:
+    return not training_attack_enabled and training_attack_windup > 0.0
+
 func toggle_training_attacks() -> void:
     if not training_mode or not _combat_input_enabled():
         return
     if training_challenge_running:
         return # Keep the 60-second drill's attack pattern fixed.
+    if _manual_training_windup():
+        return # Let the requested strike finish before switching to automatic attacks.
     training_attack_enabled = not training_attack_enabled
     training_attack_timer = training_attack_interval()
     training_attack_windup = 0.0
