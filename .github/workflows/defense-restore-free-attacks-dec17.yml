@@ -1,0 +1,24 @@
+name: Free training attack setting after defense drill
+on:
+  push:
+    branches: ['dot/eclipse-restore-auto-after-drill-dec17']
+permissions:
+  contents: read
+jobs:
+  headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d "$RUNNER_TEMP"
+          G="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          "$G" --headless --path . --editor --quit
+          XDG_DATA_HOME="$RUNNER_TEMP/new" timeout 60s "$G" --headless --path . --script res://tests/defense_restore_free_attacks_smoke.gd | tee "$RUNNER_TEMP/new.log"
+          grep -F 'FREE_TRAINING_AUTO_SETTING_RESTORED 4/4' "$RUNNER_TEMP/new.log"
+          XDG_DATA_HOME="$RUNNER_TEMP/regression-a" timeout 60s "$G" --headless --path . --script res://tests/defense_pace_records_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/regression-b" timeout 60s "$G" --headless --path . --script res://tests/defense_button_home_smoke.gd
