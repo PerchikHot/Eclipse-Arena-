@@ -1205,6 +1205,8 @@ func _sync_training_drill_controls() -> void:
     training_spacing_button.text = "СТАРТ ПРИ СБРОСЕ: " + ["ВДАЛИ", "ВБЛИЗИ", "СРЕДНИЙ"][training_spacing_index]
     var height := "СЛУЧАЙНЫЙ" if training_height_index == 0 else CombatRules.attack_level_label(TRAINING_HEIGHTS[training_height_index])
     training_height_button.text = "УДАР МИШЕНИ: " + height
+    if training_attack_button != null:
+        training_attack_button.disabled = training_challenge_running
     training_reset_button.disabled = training_challenge_running
     training_spacing_button.disabled = training_challenge_running
     training_height_button.disabled = training_challenge_running
