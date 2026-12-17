@@ -1400,6 +1400,7 @@ func finish_training_challenge(completed: bool) -> void:
         result_title, score, rank, _training_pace_record_caption(pace),
         training_best_defense_streak, training_pace_streaks[pace]]
     training_attack_label.text = training_challenge_result
+    _refresh_training_score_label()
     play_sound("victory" if completed else "menu")
 
 func toggle_training_target() -> void:
@@ -2067,6 +2068,20 @@ func _clear_combat_input() -> void:
     for key in held:
         held[key] = false
 
+func _refresh_training_score_label() -> void:
+    # The damage total survives dummy respawns but resets with the
+    # training session; no training stats affect ranked records.
+    var average_dps := 0.0 if training_elapsed <= 0.0 else float(damage_dealt) / training_elapsed
+    score_label.text = "МИШЕНЕЙ: %d • УРОН: %d • DPS: %.1f • БЛОК: %d • ПАРИР: %d/%d • УКЛ: %d" % [training_knockouts, damage_dealt, average_dps, training_guarded_hits, successful_parries, training_attack_attempts, training_dodges]
+    if training_challenge_running:
+        # Live scoring helps players adjust timing during the 60s
+        # drill. Count only attacks actually attempted by the dummy.
+        var accuracy := CombatRules.defense_accuracy(
+            successful_parries, training_dodges, training_attack_attempts)
+        score_label.text += " • ОЧКИ: %d • ЗАЩИТА: %d%% • СЕРИЯ: %d" % [
+            CombatRules.defense_challenge_score(successful_parries, training_dodges),
+            accuracy, training_defense_streak]
+
 func _process(delta: float) -> void:
     if fps_label.visible:
         fps_elapsed += delta
@@ -2094,18 +2109,7 @@ func _process(delta: float) -> void:
         training_elapsed += delta
         if training_elapsed - training_hud_last >= 0.5:
             training_hud_last = training_elapsed
-            # The damage total survives dummy respawns but resets with the
-            # training session; no training stats affect ranked records.
-            var average_dps := 0.0 if training_elapsed <= 0.0 else float(damage_dealt) / training_elapsed
-            score_label.text = "МИШЕНЕЙ: %d • УРОН: %d • DPS: %.1f • БЛОК: %d • ПАРИР: %d/%d • УКЛ: %d" % [training_knockouts, damage_dealt, average_dps, training_guarded_hits, successful_parries, training_attack_attempts, training_dodges]
-            if training_challenge_running:
-                # Live scoring helps players adjust timing during the 60s
-                # drill. Count only attacks actually attempted by the dummy.
-                var accuracy := CombatRules.defense_accuracy(
-                    successful_parries, training_dodges, training_attack_attempts)
-                score_label.text += " • ОЧКИ: %d • ЗАЩИТА: %d%% • СЕРИЯ: %d" % [
-                    CombatRules.defense_challenge_score(successful_parries, training_dodges),
-                    accuracy, training_defense_streak]
+            _refresh_training_score_label()
             update_training_range()
     animation_clock += delta
     if not training_mode:
