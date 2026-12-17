@@ -40,8 +40,15 @@ func run() -> void:
             check(g.training_attack_button.text == ("МИШЕНЬ АТАКУЕТ: ДА" if prior else "МИШЕНЬ АТАКУЕТ: НЕТ"), "Attack control label must match restored setting")
             check(g.training_single_button.disabled == prior, "Single strike control must match restored setting")
             check(g.training_attack_windup == 0.0, "A challenge strike leaked back into free training")
+            check(g.training_attack_label.text == g.training_challenge_result and not g.training_challenge_result.is_empty(), "Drill result must stay readable")
             if prior:
                 check(g.training_attack_timer >= 1.0, "Returning to free training needs a fresh strike interval")
+                g._process(0.1)
+                check(g.training_attack_label.text == g.training_challenge_result, "Free countdown covered the result")
+                g.x_left = g.x_right - 90.0
+                g.training_attack_timer = 0.01
+                g._process(0.1)
+                check(g.training_attack_windup > 0.0 and g.training_challenge_result.is_empty(), "Next real windup did not resume free training")
             g.free()
     if not failures.is_empty():
         for message in failures:
