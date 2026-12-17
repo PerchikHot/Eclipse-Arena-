@@ -1161,6 +1161,7 @@ func show_menu() -> void:
         finish_training_challenge(false)
     training_attack_windup = 0.0
     training_single_button.visible = false
+    training_challenge_button.visible = false
     controls_help_label.visible = false
     play_sound("menu")
     manual_paused = false
