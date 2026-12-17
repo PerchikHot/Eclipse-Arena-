@@ -199,6 +199,7 @@ var training_challenge_best_streak := 0
 # Timed defensive drill is separate from ranked matches and their records.
 var training_challenge_button: Button
 var training_challenge_running := false
+var _free_training_attacks_before_challenge := false
 var training_challenge_remaining := 60.0
 var training_challenge_best := 0
 const TRAINING_PACE_NAMES := ["МЕДЛЕННЫЙ", "ОБЫЧНЫЙ", "БЫСТРЫЙ"]
@@ -1225,6 +1226,7 @@ func _sync_training_single_button() -> void:
             training_attack_enabled or training_attack_windup > 0.0)
 
 func _begin_training_strike() -> void:
+    training_challenge_result = ""
     training_attack_level = randi_range(-1, 1) if training_challenge_running or training_height_index == 0 else TRAINING_HEIGHTS[training_height_index]
     training_attack_windup = training_attack_telegraph()
     training_attack_label.text = "ЗАМАХ: %s %.1fс" % [
@@ -1343,6 +1345,7 @@ func toggle_training_challenge() -> void:
         finish_training_challenge(false)
         return
     # Start with fresh counters; keep normal training records separate.
+    _free_training_attacks_before_challenge = training_attack_enabled
     reset_training_session()
     training_challenge_running = true
     x_left = x_right - TRAINING_SPACINGS[0]
@@ -1362,11 +1365,11 @@ func finish_training_challenge(completed: bool) -> void:
     if not training_challenge_running:
         return
     training_challenge_running = false
-    _sync_training_drill_controls()
-    training_attack_enabled = false
+    training_attack_enabled = _free_training_attacks_before_challenge
     training_attack_windup = 0.0
-    _sync_training_single_button()
-    training_attack_button.text = "МИШЕНЬ АТАКУЕТ: НЕТ"
+    training_attack_timer = training_attack_interval()
+    _sync_training_drill_controls()
+    training_attack_button.text = "МИШЕНЬ АТАКУЕТ: ДА" if training_attack_enabled else "МИШЕНЬ АТАКУЕТ: НЕТ"
     training_challenge_button.text = "ЗАЩИТА 60 С • СТАРТ"
     round_timer_label.text = "∞"
     var score := CombatRules.defense_challenge_score(successful_parries, training_dodges)
@@ -2301,7 +2304,8 @@ func _process(delta: float) -> void:
                         training_best_defense_streak, training_defense_streak)
         elif training_attack_enabled:
             training_attack_timer -= delta
-            training_attack_label.text = "АТАКА ЧЕРЕЗ: %.1f с" % maxf(0.0, training_attack_timer)
+            if training_challenge_result.is_empty():
+                training_attack_label.text = "АТАКА ЧЕРЕЗ: %.1f с" % maxf(0.0, training_attack_timer)
             if training_attack_timer <= 0.0 and absf(x_left - x_right) < 195.0:
                 _begin_training_strike()
     var skill_pressed: bool = _action_held("SKILL") or Input.is_key_pressed(KEY_L) or (gamepad_id >= 0 and Input.is_joy_button_pressed(gamepad_id, JOY_BUTTON_Y))
