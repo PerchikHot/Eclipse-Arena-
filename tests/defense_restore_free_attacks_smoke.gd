@@ -11,7 +11,7 @@ func check(ok: bool, message: String) -> void:
 
 func open_training() -> Node:
     var scene := load("res://scenes/Main.tscn") as PackedScene
-    var g := scene.instantiate()
+    var g = scene.instantiate()
     root.add_child(g)
     g.set_process(false)
     g.sound_muted = true
@@ -23,7 +23,7 @@ func open_training() -> Node:
 func run() -> void:
     for prior in [false, true]:
         for ends_by_countdown in [false, true]:
-            var g := open_training()
+            var g = open_training()
             if prior:
                 g.training_attack_button.pressed.emit()
             check(g.training_attack_enabled == prior, "Bad free-training setup")
