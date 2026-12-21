@@ -1218,6 +1218,8 @@ func _sync_training_drill_controls() -> void:
     _sync_training_single_button()
 
 func _sync_training_single_button() -> void:
+    if training_challenge_button != null:
+        training_challenge_button.disabled = not training_challenge_running and _manual_training_windup()
     if training_attack_button != null:
         training_attack_button.disabled = training_challenge_running or _manual_training_windup()
 
@@ -1344,6 +1346,8 @@ func toggle_training_challenge() -> void:
     if training_challenge_running:
         finish_training_challenge(false)
         return
+    if _manual_training_windup():
+        return # Let the requested strike land before resetting the session.
     # Start with fresh counters; keep normal training records separate.
     _free_training_attacks_before_challenge = training_attack_enabled
     reset_training_session()
