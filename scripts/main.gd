@@ -1359,6 +1359,7 @@ func toggle_training_challenge() -> void:
     training_attack_windup = 0.0
     training_attack_button.text = "МИШЕНЬ АТАКУЕТ: ДА"
     training_challenge_button.text = "ЗАЩИТА 60 С • ЗАВЕРШИТЬ"
+    _refresh_training_score_label()
     play_sound("menu")
 
 func finish_training_challenge(completed: bool) -> void:
